@@ -110,7 +110,8 @@ a { text-decoration: none; }
     position: sticky;
     top: 0;
     z-index: 1030;
-    background: #fff;
+    background: rgba(255, 255, 255, .86);
+    backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--border);
     height: 74px;
     display: flex;
@@ -223,6 +224,13 @@ a { text-decoration: none; }
     align-items: flex-start;
     gap: 14px;
     height: 100%;
+    transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.stat-card-link { display: block; height: 100%; color: inherit; }
+.stat-card-link:hover .stat-card {
+    transform: translateY(-2px);
+    border-color: #c7d2fe;
+    box-shadow: 0 14px 32px -18px rgba(79, 70, 229, .35);
 }
 .stat-icon {
     width: 48px;
@@ -244,7 +252,7 @@ a { text-decoration: none; }
 .stat-icon.i-green { background: #dcfce7; color: #15803d; }
 
 .stat-label { font-size: .74rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
-.stat-value { font-size: 1.5rem; font-weight: 800; line-height: 1.2; margin-top: 2px; }
+.stat-value { font-size: 1.5rem; font-weight: 800; line-height: 1.2; margin-top: 2px; font-variant-numeric: tabular-nums; color: var(--text); }
 .stat-note { font-size: .72rem; color: var(--muted); margin-top: 4px; }
 
 .welcome-banner {
@@ -265,9 +273,25 @@ a { text-decoration: none; }
     background: rgba(255, 255, 255, .09);
     right: -60px;
     top: -90px;
+    pointer-events: none;
 }
-.welcome-banner h2 { font-size: 1.35rem; font-weight: 800; margin-bottom: 6px; }
-.welcome-banner p { color: rgba(255, 255, 255, .82); margin: 0; font-size: .86rem; }
+.welcome-banner h2 { font-size: 1.35rem; font-weight: 800; margin-bottom: 6px; position: relative; z-index: 1; }
+.welcome-banner p { color: rgba(255, 255, 255, .82); margin: 0; font-size: .86rem; position: relative; z-index: 1; }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; position: relative; z-index: 1; }
+.welcome-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .14);
+    border: 1px solid rgba(255, 255, 255, .22);
+    color: #fff;
+    font-size: .78rem;
+    font-weight: 600;
+    transition: background .15s ease;
+}
+.welcome-pill:hover { background: rgba(255, 255, 255, .24); color: #fff; }
 
 /* ---------------------------------------------------------------- Tables */
 .table-card { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
@@ -312,6 +336,8 @@ a { text-decoration: none; }
     padding: .55rem .8rem;
     font-size: .875rem;
 }
+.form-select { padding-right: 2.25rem; }
+.topbar .form-select-sm { padding: .35rem 2rem .35rem .75rem; font-size: .8rem; white-space: nowrap; }
 .form-control:focus, .form-select:focus {
     border-color: #a5b4fc;
     box-shadow: 0 0 0 4px rgba(79, 70, 229, .1);

@@ -119,9 +119,9 @@ export function AppLayout() {
 
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="Sidebar navigation">
         <div className="sidebar-brand">
-          <img src="/assets/images/logo.svg" alt="EduNexa" />
+          <img src="/assets/images/logo.svg" alt="Akai" />
           <div>
-            <div className="brand-name">EduNexa</div>
+            <div className="brand-name">Akai</div>
             <div className="brand-sub">{activeMembership?.schoolName ?? 'School ERP'}</div>
           </div>
         </div>
@@ -180,7 +180,7 @@ export function AppLayout() {
           </div>
 
           <div className="topbar-actions">
-            {session && session.memberships.length > 0 && (
+            {session && session.memberships.length > 1 && (
               <select
                 className="form-select form-select-sm me-2"
                 aria-label="Active school"
@@ -216,7 +216,7 @@ export function AppLayout() {
         </main>
 
         <footer className="page-footer d-flex justify-content-between align-items-center">
-          <span>&copy; {new Date().getFullYear()} EduNexa School Management System</span>
+          <span>&copy; {new Date().getFullYear()} Akai School Management System</span>
           <span>{activeMembership?.schoolName ?? 'Standalone'}</span>
         </footer>
       </div>

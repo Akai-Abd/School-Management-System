@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { apiFetch } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { EmptyState } from '../../components/States';
@@ -32,7 +33,7 @@ interface DashboardSummaryResponse {
 }
 
 export function DashboardPage() {
-  const { session, activeMembership } = useAuth();
+  const { session, activeMembership, hasPermission, isModuleEnabled } = useAuth();
   const isPortalRole = Boolean(
     activeMembership?.roles.some((r) => r === 'parent' || r === 'student'),
   );
@@ -59,60 +60,173 @@ export function DashboardPage() {
   }
 
   const m = summaryQuery.data?.metrics;
+  const fmt = new Intl.NumberFormat();
+  const roleLabel =
+    activeMembership?.roles.map((r) => r.replace(/_/g, ' ')).join(', ') || 'Super Admin';
+
+  const quickActions = [
+    { label: 'Students', to: '/students', icon: 'bi-people', permission: 'students.view', moduleKey: 'students' },
+    { label: 'Attendance', to: '/attendance', icon: 'bi-calendar-check', permission: 'attendance.view', moduleKey: 'attendance' },
+    { label: 'Fees & Billing', to: '/fees', icon: 'bi-receipt', permission: 'fees.view', moduleKey: 'fees' },
+    { label: 'Website CMS', to: '/website', icon: 'bi-globe', permission: 'website.view', moduleKey: 'website' },
+  ].filter((a) => hasPermission(a.permission) && isModuleEnabled(a.moduleKey));
+
+  const totalBilled = m ? m.feeCollected + m.feeOutstanding : 0;
+  const feePct = totalBilled > 0 && m ? Math.round((m.feeCollected / totalBilled) * 100) : null;
+  const hostelPct = m && m.totalBeds > 0 ? Math.round((m.occupiedBeds / m.totalBeds) * 100) : null;
+
+  const statCards = m
+    ? [
+        { label: 'Active Students', value: fmt.format(m.totalStudents), icon: 'bi-people', tone: 'i-primary', to: '/students', permission: 'students.view', moduleKey: 'students' },
+        { label: 'Active Staff', value: fmt.format(m.totalStaff), icon: 'bi-person-badge', tone: 'i-blue', to: '/staff', permission: 'staff.view', moduleKey: 'staff' },
+        {
+          label: 'Fees Collected',
+          value: fmt.format(m.feeCollected),
+          valueClass: m.feeCollected > 0 ? 'text-success' : '',
+          icon: 'bi-cash-stack',
+          tone: 'i-green',
+          to: '/fees',
+          permission: 'fees.view',
+          moduleKey: 'fees',
+          progress: feePct,
+          progressTone: 'bg-success',
+          note: feePct !== null ? `${feePct}% of billed fees` : 'No billed fees yet',
+        },
+        {
+          label: 'Fees Outstanding',
+          value: fmt.format(m.feeOutstanding),
+          valueClass: m.feeOutstanding > 0 ? 'text-danger' : '',
+          icon: 'bi-exclamation-circle',
+          tone: 'i-rose',
+          to: '/fees',
+          permission: 'fees.view',
+          moduleKey: 'fees',
+          note: m.feeOutstanding > 0 ? 'Pending collection' : 'All settled',
+        },
+        {
+          label: 'Pending Leaves',
+          value: fmt.format(m.pendingLeaves),
+          valueClass: m.pendingLeaves > 0 ? 'text-warning' : '',
+          icon: 'bi-calendar2-check',
+          tone: 'i-amber',
+          to: '/attendance',
+          permission: 'attendance.view',
+          moduleKey: 'attendance',
+          note: m.pendingLeaves > 0 ? 'Awaiting review' : 'Queue clear',
+        },
+        {
+          label: 'Library Copies',
+          value: fmt.format(m.availableBookCopies),
+          icon: 'bi-bookshelf',
+          tone: 'i-teal',
+          to: '/library',
+          permission: 'library.view',
+          moduleKey: 'library',
+          note: `${fmt.format(m.totalBooks)} titles in catalog`,
+        },
+        { label: 'Transport Routes', value: fmt.format(m.activeRoutes), icon: 'bi-bus-front', tone: 'i-purple', to: '/transport', permission: 'transport.view', moduleKey: 'transport' },
+        {
+          label: 'Hostel Occupancy',
+          value: `${fmt.format(m.occupiedBeds)}/${fmt.format(m.totalBeds)}`,
+          icon: 'bi-building',
+          tone: 'i-slate',
+          to: '/hostel',
+          permission: 'hostel.view',
+          moduleKey: 'hostel',
+          progress: hostelPct,
+          progressTone: 'bg-primary',
+          note: hostelPct !== null ? `${hostelPct}% beds occupied` : 'No beds configured',
+        },
+      ]
+    : [];
 
   return (
     <div className="d-flex flex-column gap-4">
-      <h1 className="h3 mb-0">Dashboard</h1>
-      <div className="row g-3">
-        <div className="col-md-4">
-          <div className="card border-0 shadow-sm h-100">
-            <div className="card-body">
-              <div className="text-muted small">Active School</div>
-              <div className="h5 mt-1 mb-0">{activeMembership?.schoolName ?? 'Platform Mode'}</div>
-            </div>
-          </div>
+      <section className="welcome-banner d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-3">
+        <div>
+          <h2>Welcome back, {session?.user.fullName ?? 'User'}</h2>
+          <p className="d-flex flex-wrap align-items-center gap-2">
+            <span>{activeMembership?.schoolName ?? 'Platform Mode'}</span>
+            <span aria-hidden="true">&middot;</span>
+            <span className="text-capitalize">{roleLabel}</span>
+            <span aria-hidden="true">&middot;</span>
+            {session?.user.mfaEnabled ? (
+              <span className="badge-soft bg-teal-subtle text-teal">
+                <i className="bi bi-shield-check me-1" aria-hidden="true" />
+                MFA Enabled
+              </span>
+            ) : (
+              <Link to="/settings" className="text-white text-decoration-underline">
+                <i className="bi bi-shield-exclamation me-1" aria-hidden="true" />
+                Enable MFA
+              </Link>
+            )}
+          </p>
         </div>
-        <div className="col-md-4">
-          <div className="card border-0 shadow-sm h-100">
-            <div className="card-body">
-              <div className="text-muted small">Assigned Roles</div>
-              <div className="h5 mt-1 mb-0">{activeMembership?.roles.join(', ') || 'Super Admin'}</div>
-            </div>
+
+        {quickActions.length > 0 && (
+          <div className="welcome-actions">
+            {quickActions.map((action) => (
+              <Link key={action.to} to={action.to} className="welcome-pill">
+                <i className={`bi ${action.icon}`} aria-hidden="true" />
+                <span>{action.label}</span>
+              </Link>
+            ))}
           </div>
-        </div>
-        <div className="col-md-4">
-          <div className="card border-0 shadow-sm h-100">
-            <div className="card-body">
-              <div className="text-muted small">MFA Status</div>
-              <div className="h5 mt-1 mb-0">{session?.user.mfaEnabled ? 'Enabled' : 'Not Configured'}</div>
-            </div>
-          </div>
-        </div>
-      </div>
+        )}
+      </section>
 
       {m && !isPortalRole && (
         <div className="row g-3">
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Active Students</div><div className="h5 mb-0">{m.totalStudents}</div></div></div>
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Active Staff</div><div className="h5 mb-0">{m.totalStaff}</div></div></div>
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Fees Collected</div><div className="h5 mb-0 text-success">{m.feeCollected}</div></div></div>
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Pending Leaves</div><div className="h5 mb-0">{m.pendingLeaves}</div></div></div>
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Fees Outstanding</div><div className="h5 mb-0 text-danger">{m.feeOutstanding}</div></div></div>
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Library Copies Avail</div><div className="h5 mb-0">{m.availableBookCopies} ({m.totalBooks} titles)</div></div></div>
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Transport Routes</div><div className="h5 mb-0">{m.activeRoutes}</div></div></div>
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Hostel Occupancy</div><div className="h5 mb-0">{m.occupiedBeds}/{m.totalBeds}</div></div></div>
+          {statCards.map((card) => {
+            const canOpen = hasPermission(card.permission) && isModuleEnabled(card.moduleKey);
+            const inner = (
+              <div className="stat-card">
+                <span className={`stat-icon ${card.tone}`}>
+                  <i className={`bi ${card.icon}`} aria-hidden="true" />
+                </span>
+                <div className="flex-grow-1 min-w-0">
+                  <div className="stat-label">{card.label}</div>
+                  <div className={`stat-value ${card.valueClass ?? ''}`}>{card.value}</div>
+                  {card.progress !== undefined && card.progress !== null && (
+                    <div className="progress mt-2" aria-label={`${card.label} ${card.progress}%`}>
+                      <div className={`progress-bar ${card.progressTone}`} style={{ width: `${card.progress}%` }} />
+                    </div>
+                  )}
+                  {card.note && <div className="stat-note">{card.note}</div>}
+                </div>
+              </div>
+            );
+
+            return (
+              <div className="col-sm-6 col-xl-3" key={card.label}>
+                {canOpen ? (
+                  <Link to={card.to} className="stat-card-link">
+                    {inner}
+                  </Link>
+                ) : (
+                  inner
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
       {isPortalRole && (portalQuery.data?.students.length ?? 0) > 0 && (
         <div className="card border-0 shadow-sm p-3">
-          <h2 className="h5 mb-3">Student & Parent Portal Summary</h2>
+          <h2 className="h5 mb-3">Student &amp; Parent Portal Summary</h2>
           <div className="row g-3">
             {portalQuery.data!.students.map((st) => (
               <div className="col-md-6" key={st.id}>
                 <div className="border rounded p-3">
-                  <div className="fw-semibold">{st.name} (<code>{st.admissionNumber}</code>)</div>
+                  <div className="fw-semibold">
+                    {st.name} (<code>{st.admissionNumber}</code>)
+                  </div>
                   <div className="small text-muted mb-2">{st.enrollment}</div>
-                  <div className="small">Attendance: {st.attendanceSummary.present}/{st.attendanceSummary.total}</div>
+                  <div className="small">
+                    Attendance: {st.attendanceSummary.present}/{st.attendanceSummary.total}
+                  </div>
                   <div className="small">Published Exam Results: {st.publishedResultsCount}</div>
                   <div className="small">Invoices: {st.invoices.length}</div>
                 </div>

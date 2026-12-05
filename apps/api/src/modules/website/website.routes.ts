@@ -310,7 +310,7 @@ publicWebsiteRouter.get('/:schoolSlug/:pageSlug?', async (req, res, next) => {
     const pageSlug = req.params.pageSlug ?? 'home';
     const needsNews = pageSlug === 'home' || pageSlug === 'news';
     const needsEvents = pageSlug === 'home' || pageSlug === 'events';
-    const needsStats = pageSlug === 'home';
+    const needsStats = pageSlug === 'home' || pageSlug === 'about';
     const needsTeachers = pageSlug === 'home' || pageSlug === 'teachers';
     const needsClasses = pageSlug === 'classes' || pageSlug === 'academics' || pageSlug === 'admissions';
 

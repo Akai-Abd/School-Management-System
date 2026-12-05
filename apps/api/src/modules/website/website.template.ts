@@ -100,25 +100,47 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   );
   const defaultTitleMap: Record<string, string> = {
     home: 'Home',
-    contact: 'Contact Us',
-    news: 'News & Notices',
+    about: 'About Us',
+    academics: 'Academics',
+    classes: 'Classes',
     teachers: 'Our Teachers',
+    admissions: 'Admissions',
+    events: 'Events',
+    news: 'News & Notices',
+    gallery: 'Gallery',
+    contact: 'Contact Us',
+  };
+  const pageSubtitleMap: Record<string, string> = {
+    about: `Discover ${school.name}'s vision, values, and learning environment.`,
+    academics: 'Structured curriculum, modern labs, and student-centred instruction.',
+    classes: 'Active classes, sections, and subjects offered this academic session.',
+    teachers: 'Dedicated educators committed to academic excellence and student growth.',
+    admissions: 'Apply online in minutes — our admissions team will guide your next steps.',
+    events: 'Upcoming school programmes, celebrations, and key calendar dates.',
+    news: 'Official announcements, notices, and campus updates.',
+    gallery: 'Highlights from classrooms, laboratories, library, and campus life.',
+    contact: 'Reach our admissions and administrative office with your questions.',
   };
   const defaultTitle = defaultTitleMap[pageSlug] ?? pageSlug.replace(/-/g, ' ');
   const pageTitle = escapeHtml(customPage?.seoTitle ?? customPage?.title ?? defaultTitle);
+  const pageSubtitle = escapeHtml(pageSubtitleMap[pageSlug] ?? tagline);
   const description = escapeHtml(
     customPage?.seoDescription ?? settings?.seoDescription ?? `${school.name} — a modern school management system and public school website.`,
   );
   const canonical = `${base}${pageSlug === 'home' ? '' : `/${encodeURIComponent(pageSlug)}`}`;
+  const rawPhone = settings?.contactPhone ?? '+91-000-000-0000';
+  const rawEmail = settings?.contactEmail ?? `info@${school.slug}.edu`;
   const address = escapeHtml(settings?.address ?? '12 Knowledge Avenue');
-  const phone = escapeHtml(settings?.contactPhone ?? '+91-000-000-0000');
-  const email = escapeHtml(settings?.contactEmail ?? `info@${escapeHtml(school.slug)}.edu`);
+  const phone = escapeHtml(rawPhone);
+  const email = escapeHtml(rawEmail);
+  const phoneHref = escapeHtml(rawPhone.replace(/[^+\d-]/g, ''));
+  const emailHref = /^[^:\s]+@[^:\s]+$/.test(rawEmail) ? escapeHtml(rawEmail) : '';
 
   const navbar = `
 <nav class="navbar navbar-expand-xl public-nav sticky-top py-2">
   <div class="container">
     <a class="navbar-brand" href="${base}">
-      <img src="/public/assets/images/logo.svg" alt="${schoolName}">
+      <img src="/public/assets/images/logo.svg?v=2" alt="${schoolName}">
       <span>${schoolName}</span>
     </a>
     <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#publicNav" aria-controls="publicNav" aria-expanded="false" aria-label="Toggle navigation">
@@ -132,6 +154,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
         ).join('')}
       </ul>
       <div class="d-flex gap-2 mt-3 mt-xl-0">
+        <a href="${base}/admissions" class="btn btn-outline-primary btn-sm px-3">Apply</a>
         <a href="${escapeHtml(loginUrl)}" class="btn btn-primary btn-sm px-3"><i class="bi bi-box-arrow-in-right me-1"></i>Sign In</a>
       </div>
     </div>
@@ -143,7 +166,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   <div class="container">
     <div class="row g-4">
       <div class="col-lg-4">
-        <h6 class="d-flex align-items-center gap-2"><img src="/public/assets/images/logo.svg" width="30" height="30" alt=""> ${schoolName}</h6>
+        <h6 class="d-flex align-items-center gap-2"><img src="/public/assets/images/logo.svg?v=2" width="30" height="30" alt=""> ${schoolName}</h6>
         <p class="small mb-2">${tagline}</p>
         <div class="d-flex gap-3 mt-3">
           <a href="https://facebook.com" target="_blank" rel="noopener noreferrer" aria-label="Facebook"><i class="bi bi-facebook"></i></a>
@@ -210,10 +233,10 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   const newsCardsHtml = announcements.length
     ? `<div class="row g-4">${announcements
         .map(
-          (a) => `<div class="col-lg-8">
-  <div class="feature-card">
-    <div class="text-muted small mb-1"><i class="bi bi-calendar3 me-1"></i>${formatDisplayDate(a.createdAt)}</div>
-    <h5 class="fw-bold">${escapeHtml(a.title)}</h5>
+          (a) => `<div class="col-md-6 col-lg-4">
+  <div class="feature-card feature-card-hover h-100 d-flex flex-column">
+    <div class="mb-3"><span class="badge-soft bg-primary-subtle text-primary"><i class="bi bi-calendar3 me-1"></i>${formatDisplayDate(a.createdAt)}</span></div>
+    <h5 class="fw-bold mb-2">${escapeHtml(a.title)}</h5>
     <p class="text-muted small mb-0">${escapeHtml(a.body)}</p>
   </div>
 </div>`,
@@ -241,11 +264,33 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
         .join('')
     : '<p class="text-muted small">No upcoming events scheduled yet.</p>';
 
+  const eventsCardsHtml = events.length
+    ? `<div class="row g-4">${events
+        .map((ev) => {
+          const d = ev.eventDate;
+          const day = String(d.getUTCDate()).padStart(2, '0');
+          const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+          return `<div class="col-md-6 col-lg-4">
+  <div class="feature-card feature-card-hover h-100 d-flex gap-3 align-items-start">
+    <div class="text-center bg-primary-subtle text-primary rounded-3 px-3 py-2 flex-shrink-0">
+      <div class="fw-bold fs-4 lh-1">${day}</div>
+      <div class="small text-uppercase fw-semibold mt-1">${mon}</div>
+    </div>
+    <div>
+      <h5 class="fw-bold mb-1">${escapeHtml(ev.title)}</h5>
+      <p class="text-muted small mb-0">${escapeHtml(ev.description ?? '')}</p>
+    </div>
+  </div>
+</div>`;
+        })
+        .join('')}</div>`
+    : '<div class="feature-card"><p class="text-muted mb-0">No upcoming events scheduled yet.</p></div>';
+
   const teacherCardsHtml = (list: typeof displayTeachers) =>
     `<div class="row g-4">${list
       .map(
         (t) => `<div class="col-6 col-lg-3">
-  <div class="feature-card text-center">
+  <div class="feature-card feature-card-hover h-100 text-center">
     <span class="avatar avatar-lg mx-auto mb-3">${escapeHtml(initials(t.fullName))}</span>
     <h6 class="fw-bold mb-1">${escapeHtml(t.fullName)}</h6>
     <div class="text-muted small">${escapeHtml(t.specialization ?? 'Faculty')}</div>
@@ -254,9 +299,44 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
       )
       .join('')}</div>`;
 
-  const galleryHtml = `<div class="row g-3">${GALLERY_CARDS.map(
-    ([label, src]) => `<div class="col-6 col-lg-3"><a href="${base}/gallery"><img src="${src}" alt="${escapeHtml(label)}" class="img-fluid rounded-4 shadow-sm"></a></div>`,
-  ).join('')}</div>`;
+  const renderGalleryGrid = (linkToGallery: boolean) =>
+    `<div class="row g-4">${GALLERY_CARDS.map(([label, src]) => {
+      const cardInner = `<img src="${src}" alt="${escapeHtml(label)}"><div class="p-3 d-flex align-items-center justify-content-between"><span class="fw-semibold small">${escapeHtml(label)}</span><i class="bi bi-arrow-up-right text-muted small"></i></div>`;
+      return `<div class="col-sm-6 col-lg-3">${
+        linkToGallery
+          ? `<a href="${base}/gallery" class="gallery-card h-100">${cardInner}</a>`
+          : `<figure class="gallery-card h-100 mb-0"><img src="${src}" alt="${escapeHtml(label)}"><figcaption class="p-3 fw-semibold small">${escapeHtml(label)}</figcaption></figure>`
+      }</div>`;
+    }).join('')}</div>`;
+
+  const statsStripHtml = `<div class="hero-stats-card">
+  <div class="row g-3">
+    <div class="col-6 col-md-3">
+      <div class="d-flex align-items-center gap-3">
+        <span class="stat-icon i-primary"><i class="bi bi-people"></i></span>
+        <div><div class="stat-value">${stats.students}</div><div class="stat-note mt-0">Students</div></div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="d-flex align-items-center gap-3">
+        <span class="stat-icon i-blue"><i class="bi bi-person-badge"></i></span>
+        <div><div class="stat-value">${stats.teachers}</div><div class="stat-note mt-0">Teachers</div></div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="d-flex align-items-center gap-3">
+        <span class="stat-icon i-teal"><i class="bi bi-journal-bookmark"></i></span>
+        <div><div class="stat-value">${stats.classes}</div><div class="stat-note mt-0">Classes</div></div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="d-flex align-items-center gap-3">
+        <span class="stat-icon i-amber"><i class="bi bi-book"></i></span>
+        <div><div class="stat-value">${stats.books}</div><div class="stat-note mt-0">Library Books</div></div>
+      </div>
+    </div>
+  </div>
+</div>`;
 
   let mainContent = '';
   if (pageSlug === 'home') {
@@ -283,16 +363,9 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   </div>
 </section>
 
-<section class="py-4 bg-white border-bottom">
-  <div class="container">
-    <div class="row text-center g-3">
-      <div class="col-6 col-md-3"><div class="py-2"><div class="fs-3 fw-bold text-primary">${stats.students}</div><div class="small text-muted">Students</div></div></div>
-      <div class="col-6 col-md-3"><div class="py-2"><div class="fs-3 fw-bold text-primary">${stats.teachers}</div><div class="small text-muted">Teachers</div></div></div>
-      <div class="col-6 col-md-3"><div class="py-2"><div class="fs-3 fw-bold text-primary">${stats.classes}</div><div class="small text-muted">Classes</div></div></div>
-      <div class="col-6 col-md-3"><div class="py-2"><div class="fs-3 fw-bold text-primary">${stats.books}</div><div class="small text-muted">Library Books</div></div></div>
-    </div>
-  </div>
-</section>
+<div class="container hero-stats">
+  ${statsStripHtml}
+</div>
 
 <section class="public-section">
   <div class="container">
@@ -313,14 +386,14 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
 <section class="public-section bg-white">
   <div class="container">
     <div class="text-center mb-5">
-      <div class="section-eyebrow">Why EduNexa</div>
+      <div class="section-eyebrow">Why ${schoolName}</div>
       <h2 class="section-heading">Everything a modern school needs</h2>
     </div>
     <div class="row g-4">
-      <div class="col-md-6 col-lg-3"><div class="feature-card"><i class="bi bi-flask"></i><h5 class="mt-3 fw-bold">Modern Labs</h5><p class="text-muted small mb-0">Well-equipped science and computing laboratories for hands-on learning.</p></div></div>
-      <div class="col-md-6 col-lg-3"><div class="feature-card"><i class="bi bi-book-half"></i><h5 class="mt-3 fw-bold">Rich Library</h5><p class="text-muted small mb-0">Thousands of titles and a reading programme that builds lifelong learners.</p></div></div>
-      <div class="col-md-6 col-lg-3"><div class="feature-card"><i class="bi bi-people-fill"></i><h5 class="mt-3 fw-bold">Expert Faculty</h5><p class="text-muted small mb-0">Experienced, caring teachers focused on every student's progress.</p></div></div>
-      <div class="col-md-6 col-lg-3"><div class="feature-card"><i class="bi bi-bus-front-fill"></i><h5 class="mt-3 fw-bold">Safe Transport</h5><p class="text-muted small mb-0">Reliable bus routes with trained drivers across the city.</p></div></div>
+      <div class="col-md-6 col-lg-3"><div class="feature-card feature-card-hover h-100"><span class="stat-icon i-primary mb-3"><i class="bi bi-flask"></i></span><h5 class="fw-bold">Modern Labs</h5><p class="text-muted small mb-0">Well-equipped science and computing laboratories for hands-on learning.</p></div></div>
+      <div class="col-md-6 col-lg-3"><div class="feature-card feature-card-hover h-100"><span class="stat-icon i-teal mb-3"><i class="bi bi-book-half"></i></span><h5 class="fw-bold">Rich Library</h5><p class="text-muted small mb-0">Thousands of titles and a reading programme that builds lifelong learners.</p></div></div>
+      <div class="col-md-6 col-lg-3"><div class="feature-card feature-card-hover h-100"><span class="stat-icon i-blue mb-3"><i class="bi bi-people-fill"></i></span><h5 class="fw-bold">Expert Faculty</h5><p class="text-muted small mb-0">Experienced, caring teachers focused on every student's progress.</p></div></div>
+      <div class="col-md-6 col-lg-3"><div class="feature-card feature-card-hover h-100"><span class="stat-icon i-amber mb-3"><i class="bi bi-bus-front-fill"></i></span><h5 class="fw-bold">Safe Transport</h5><p class="text-muted small mb-0">Reliable bus routes with trained drivers across the city.</p></div></div>
     </div>
   </div>
 </section>
@@ -353,7 +426,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
 <section class="public-section">
   <div class="container">
     <div class="text-center mb-4"><div class="section-eyebrow">Campus Life</div><h2 class="section-heading">From our gallery</h2></div>
-    ${galleryHtml}
+    ${renderGalleryGrid(true)}
   </div>
 </section>
 
@@ -374,17 +447,20 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
             .map((c) => {
               const sectionsText = c.sections?.length ? c.sections.map(escapeHtml).join(', ') : 'General';
               const subjectBadges = c.subjects?.length
-                ? c.subjects.map((s) => `<span class="badge bg-light text-dark border">${escapeHtml(s)}</span>`).join('')
-                : `<span class="badge bg-light text-dark border">${escapeHtml(c.code ?? 'Standard Curriculum')}</span>`;
+                ? c.subjects.map((s) => `<span class="badge-soft bg-primary-subtle text-primary">${escapeHtml(s)}</span>`).join('')
+                : `<span class="badge-soft bg-primary-subtle text-primary">${escapeHtml(c.code ?? 'Standard Curriculum')}</span>`;
               return `<div class="col-md-6 col-lg-4">
-  <div class="feature-card h-100">
-    <div class="d-flex align-items-center justify-content-between">
-      <h5 class="fw-bold mb-0">${escapeHtml(c.name)}</h5>
-      <span class="badge bg-primary-subtle text-primary">${c.studentCount ?? 0} students</span>
+  <div class="feature-card feature-card-hover h-100">
+    <div class="d-flex align-items-center justify-content-between gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <span class="stat-icon i-primary" style="width:38px;height:38px;border-radius:10px"><i class="bi bi-mortarboard"></i></span>
+        <h5 class="fw-bold mb-0">${escapeHtml(c.name)}</h5>
+      </div>
+      <span class="badge-soft bg-teal-subtle text-teal">${c.studentCount ?? 0} students</span>
     </div>
-    <div class="text-muted small mt-2">Sections: ${sectionsText}</div>
+    <div class="text-muted small mt-3">Sections: ${sectionsText}</div>
     <hr>
-    <div class="small text-muted mb-1">Subjects</div>
+    <div class="small text-muted fw-semibold mb-2">Subjects</div>
     <div class="d-flex flex-wrap gap-1">${subjectBadges}</div>
   </div>
 </div>`;
@@ -392,9 +468,20 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
             .join('')}</div>`
         : '<div class="feature-card"><p class="text-muted mb-0">Academic classes are being configured for this session.</p></div>';
     } else if (pageSlug === 'academics') {
-      subBody = classes.length
-        ? `<div class="row g-4">${classes.map((c) => `<div class="col-md-6 col-lg-3"><div class="feature-card"><h5 class="fw-bold">${escapeHtml(c.name)}</h5><p class="text-muted small mb-0">${escapeHtml(c.code ?? 'Standard Curriculum')}</p></div></div>`).join('')}</div>`
+      const pillarsHtml = `<div class="row g-4 mb-5">
+  <div class="col-md-4"><div class="feature-card feature-card-hover h-100"><span class="stat-icon i-primary mb-3"><i class="bi bi-cpu"></i></span><h5 class="fw-bold">STEM &amp; Computing</h5><p class="text-muted small mb-0">Hands-on science experiments, mathematics mastery, and modern computer labs.</p></div></div>
+  <div class="col-md-4"><div class="feature-card feature-card-hover h-100"><span class="stat-icon i-teal mb-3"><i class="bi bi-translate"></i></span><h5 class="fw-bold">Languages &amp; Humanities</h5><p class="text-muted small mb-0">Strong communication, reading habits, and critical thinking across disciplines.</p></div></div>
+  <div class="col-md-4"><div class="feature-card feature-card-hover h-100"><span class="stat-icon i-amber mb-3"><i class="bi bi-award"></i></span><h5 class="fw-bold">Continuous Growth</h5><p class="text-muted small mb-0">Structured assessments, feedback, and co-curricular clubs for every learner.</p></div></div>
+</div>`;
+      const classLinks = classes.length
+        ? `<div class="d-flex justify-content-between align-items-end mb-3"><h3 class="h5 fw-bold mb-0">Academic Programmes</h3><a href="${base}/classes" class="small fw-semibold">View full class details &rarr;</a></div>
+<div class="row g-4">${classes
+            .map(
+              (c) => `<div class="col-md-6 col-lg-3"><a href="${base}/classes" class="feature-card feature-card-hover h-100 d-block text-decoration-none text-reset"><h5 class="fw-bold">${escapeHtml(c.name)}</h5><p class="text-muted small mb-0">${escapeHtml(c.code ?? 'Standard Curriculum')}</p></a></div>`,
+            )
+            .join('')}</div>`
         : '<div class="feature-card"><p class="text-muted mb-0">Academic classes are being configured for this session.</p></div>';
+      subBody = `${pillarsHtml}${classLinks}`;
     } else if (pageSlug === 'teachers') {
       subBody = `<div class="row g-4">${displayTeachers
         .map((t) => {
@@ -403,11 +490,11 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
             t.experienceYears && t.experienceYears > 0 ? `${t.experienceYears} years experience` : '',
           ].filter(Boolean);
           return `<div class="col-sm-6 col-lg-4">
-  <div class="feature-card text-center h-100">
+  <div class="feature-card feature-card-hover text-center h-100">
     <span class="avatar avatar-lg mx-auto mb-3">${escapeHtml(initials(t.fullName))}</span>
-    <h5 class="fw-bold mb-1">${escapeHtml(t.fullName)}</h5>
-    <div class="text-primary small fw-semibold">${escapeHtml(t.designation ?? 'Teacher')}</div>
-    <p class="text-muted small mt-2 mb-1">${escapeHtml(t.specialization ?? 'Faculty')}</p>
+    <h5 class="fw-bold mb-2">${escapeHtml(t.fullName)}</h5>
+    <span class="badge-soft bg-primary-subtle text-primary">${escapeHtml(t.designation ?? 'Teacher')}</span>
+    <p class="text-muted small mt-3 mb-1">${escapeHtml(t.specialization ?? 'Faculty')}</p>
     ${metaParts.length ? `<div class="small text-muted">${metaParts.join(' &middot; ')}</div>` : ''}
   </div>
 </div>`;
@@ -416,9 +503,9 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
     } else if (pageSlug === 'news') {
       subBody = newsCardsHtml;
     } else if (pageSlug === 'events') {
-      subBody = `<div class="feature-card">${eventsHtml}</div>`;
+      subBody = eventsCardsHtml;
     } else if (pageSlug === 'gallery') {
-      subBody = galleryHtml;
+      subBody = renderGalleryGrid(false);
     } else if (pageSlug === 'admissions') {
       const hasClasses = classes.some((c) => Boolean(c.id));
       const classOptions = hasClasses
@@ -433,19 +520,19 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
       );
 
       subBody = `${alertHtml}
-<div class="row g-5">
-  <div class="col-lg-5">
+<div class="row g-5 align-items-start">
+  <div class="col-lg-5 sticky-lg-top" style="top:96px">
     <div class="section-eyebrow">Admissions</div>
     <h2 class="section-heading">Join ${schoolName}</h2>
     <div class="text-muted"><p>Admissions are open for the current academic session. Please submit the online admission form or visit the school office with the required documents. Our admissions team will contact you within two working days.</p></div>
     <div class="feature-card mt-4">
-      <h6 class="fw-bold">How it works</h6>
-      <ol class="small text-muted mb-0 ps-3">
-        <li class="mb-2">Submit the online application form.</li>
-        <li class="mb-2">Our admissions team reviews your details.</li>
-        <li class="mb-2">You will be contacted for a placement assessment.</li>
-        <li>Complete enrolment at the school office.</li>
-      </ol>
+      <h6 class="fw-bold mb-3">How it works</h6>
+      <div class="d-grid gap-3 small text-muted">
+        <div class="d-flex align-items-start gap-2"><span class="step-badge">1</span><span>Submit the online application form.</span></div>
+        <div class="d-flex align-items-start gap-2"><span class="step-badge">2</span><span>Our admissions team reviews your details.</span></div>
+        <div class="d-flex align-items-start gap-2"><span class="step-badge">3</span><span>You will be contacted for a placement assessment.</span></div>
+        <div class="d-flex align-items-start gap-2"><span class="step-badge">4</span><span>Complete enrolment at the school office.</span></div>
+      </div>
     </div>
   </div>
   <div class="col-lg-7">
@@ -453,6 +540,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
       <h5 class="fw-bold mb-3">Online Admission Application</h5>
       <form action="${base}/admissions/apply" method="post" accept-charset="utf-8">
         <div class="row g-3">
+          <div class="col-12"><div class="section-eyebrow">Student Details</div></div>
           <div class="col-md-6"><label class="form-label">Student name *</label><input type="text" name="studentName" class="form-control" required maxlength="150"></div>
           <div class="col-md-6"><label class="form-label">Date of birth *</label><input type="date" name="dob" class="form-control" required></div>
           <div class="col-md-6"><label class="form-label">Gender</label><select name="gender" class="form-select"><option value="">Select</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></div>
@@ -462,6 +550,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
               ${classOptions}
             </select>
           </div>
+          <div class="col-12 pt-2"><div class="section-eyebrow">Guardian &amp; Contact</div></div>
           <div class="col-md-6"><label class="form-label">Guardian name *</label><input type="text" name="guardianName" class="form-control" required maxlength="150"></div>
           <div class="col-md-6"><label class="form-label">Guardian phone *</label><input type="text" name="phone" class="form-control" required maxlength="50"></div>
           <div class="col-md-6"><label class="form-label">Email address *</label><input type="email" name="email" class="form-control" required maxlength="150"></div>
@@ -479,6 +568,8 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
         admissionFeedback,
         'Thank you for reaching out. Your message has been sent to our school office.',
       );
+      const phoneHtml = phoneHref ? `<a href="tel:${phoneHref}" class="text-muted text-decoration-none">${phone}</a>` : phone;
+      const emailHtml = emailHref ? `<a href="mailto:${emailHref}" class="text-muted text-decoration-none">${email}</a>` : email;
       subBody = `${alertHtml}
 <div class="row g-5">
   <div class="col-lg-5">
@@ -486,9 +577,9 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
     <h2 class="section-heading">We would love to hear from you</h2>
     <div class="text-muted mb-4"><p>${address}<br/>Phone: ${phone}<br/>Email: ${email}</p></div>
     <div class="d-grid gap-3">
-      <div class="feature-card d-flex gap-3 align-items-start"><i class="bi bi-geo-alt-fill"></i><div><div class="fw-semibold">Address</div><div class="text-muted small">${address}</div></div></div>
-      <div class="feature-card d-flex gap-3 align-items-start"><i class="bi bi-telephone-fill"></i><div><div class="fw-semibold">Phone</div><div class="text-muted small">${phone}</div></div></div>
-      <div class="feature-card d-flex gap-3 align-items-start"><i class="bi bi-envelope"></i><div><div class="fw-semibold">Email</div><div class="text-muted small">${email}</div></div></div>
+      <div class="feature-card feature-card-hover d-flex gap-3 align-items-start"><span class="stat-icon i-primary"><i class="bi bi-geo-alt-fill"></i></span><div><div class="fw-semibold">Address</div><div class="text-muted small">${address}</div></div></div>
+      <div class="feature-card feature-card-hover d-flex gap-3 align-items-start"><span class="stat-icon i-teal"><i class="bi bi-telephone-fill"></i></span><div><div class="fw-semibold">Phone</div><div class="small">${phoneHtml}</div></div></div>
+      <div class="feature-card feature-card-hover d-flex gap-3 align-items-start"><span class="stat-icon i-blue"><i class="bi bi-envelope"></i></span><div><div class="fw-semibold">Email</div><div class="small">${emailHtml}</div></div></div>
     </div>
   </div>
   <div class="col-lg-7">
@@ -508,7 +599,21 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   </div>
 </div>`;
     } else {
-      subBody = `<div class="feature-card"><p class="text-muted mb-0">${aboutText}</p></div>`;
+      subBody = `<div class="row align-items-center g-5 mb-5">
+  <div class="col-lg-6">
+    <div class="section-eyebrow">About ${schoolName}</div>
+    <h2 class="section-heading">A campus built for curiosity and character</h2>
+    <div class="text-muted"><p>${aboutText}</p></div>
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      <a href="${base}/admissions" class="btn btn-primary px-4">Apply for Admission</a>
+      <a href="${base}/contact" class="btn btn-outline-secondary px-4">Contact Us</a>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <img src="/public/assets/images/about.svg" alt="About ${schoolName}" class="img-fluid">
+  </div>
+</div>
+${statsStripHtml}`;
     }
 
     mainContent = `
@@ -521,6 +626,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
       </ol>
     </nav>
     <h1 class="text-capitalize mb-0">${pageTitle}</h1>
+    <p class="page-hero-sub">${pageSubtitle}</p>
   </div>
 </section>
 <section class="public-section"><div class="container">${subBody}</div></section>`;
@@ -533,11 +639,11 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${pageTitle} | ${schoolName}</title>
   <meta name="description" content="${description}" />
-  <link rel="icon" type="image/svg+xml" href="/public/assets/images/logo.svg" />
+  <link rel="icon" type="image/svg+xml" href="/public/assets/images/logo.svg?v=2" />
   <link rel="canonical" href="${canonical}" />
   <link rel="stylesheet" href="/public/assets/css/bootstrap.min.css" />
   <link rel="stylesheet" href="/public/assets/css/bootstrap-icons.css" />
-  <link rel="stylesheet" href="/public/assets/css/theme.css" />
+  <link rel="stylesheet" href="/public/assets/css/theme.css?v=3" />
 </head>
 <body>
 ${navbar}
