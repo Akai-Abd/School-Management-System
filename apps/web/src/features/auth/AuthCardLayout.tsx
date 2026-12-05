@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ThemeToggle } from '../../components/ThemeToggle';
 
 interface AuthCardLayoutProps {
   title: string;
@@ -11,6 +12,7 @@ export function AuthCardLayout({ title, subtitle, narrow = false, children }: Au
   return (
     <div className="auth-body">
       <div className={`auth-card${narrow ? ' auth-narrow' : ''}`}>
+        <ThemeToggle className="auth-theme-toggle" />
         <div className="auth-brand">
           <img src="/assets/images/logo.svg" alt="Akai logo" />
           <div className="auth-name">Akai</div>
@@ -24,7 +26,7 @@ export function AuthCardLayout({ title, subtitle, narrow = false, children }: Au
 
         <div className="auth-footer">
           <div>
-            <a href="/public" style={{ color: '#4f46e5', fontWeight: 600 }}>
+            <a href="/public" style={{ color: 'var(--primary)', fontWeight: 600 }}>
               Visit Public School Website
             </a>
           </div>

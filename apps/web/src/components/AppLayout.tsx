@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { ThemeToggle } from './ThemeToggle';
 
 interface NavItem {
   label: string;
@@ -195,6 +196,8 @@ export function AppLayout() {
                 ))}
               </select>
             )}
+
+            <ThemeToggle />
 
             <div className="profile-btn d-none d-sm-flex">
               <span className="avatar avatar-sm">{initials}</span>

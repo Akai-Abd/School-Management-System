@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { apiFetch, getCsrfToken, setCsrfToken } from '../src/api/client';
+import { applyTheme, resolveTheme, THEME_STORAGE_KEY } from '../src/components/ThemeToggle';
 
 describe('Web API client', () => {
   it('should attach X-CSRF-Token on mutating requests and omit on GET', async () => {
@@ -22,5 +23,20 @@ describe('Web API client', () => {
     expect(postHeaders.get('X-CSRF-Token')).toBe('csrf-abc');
 
     vi.unstubAllGlobals();
+  });
+});
+
+describe('Theme helpers', () => {
+  it('should resolve stored preference before system preference and apply data-bs-theme', () => {
+    expect(resolveTheme('dark', false)).toBe('dark');
+    expect(resolveTheme('light', true)).toBe('light');
+    expect(resolveTheme(null, true)).toBe('dark');
+    expect(resolveTheme('invalid', false)).toBe('light');
+
+    const root = { dataset: {} } as unknown as HTMLElement;
+    const setItem = vi.fn();
+    applyTheme('dark', root, { setItem });
+    expect(root.dataset.bsTheme).toBe('dark');
+    expect(setItem).toHaveBeenCalledWith(THEME_STORAGE_KEY, 'dark');
   });
 });

@@ -84,7 +84,7 @@ export function ResetPasswordPage() {
             <button
               type="button"
               className="btn btn-outline-secondary"
-              style={{ borderTopRightRadius: 11, borderBottomRightRadius: 11, borderColor: '#d7dee8' }}
+              style={{ borderTopRightRadius: 11, borderBottomRightRadius: 11, borderColor: 'var(--border)' }}
               onClick={() => setShowPassword((prev) => !prev)}
               aria-label={showPassword ? 'Hide password' : 'Show password'}
               tabIndex={-1}

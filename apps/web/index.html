@@ -5,8 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/assets/images/logo.svg" />
     <title>Akai — School Management System</title>
+    <script>
+      try {
+        var t = localStorage.getItem('akai-theme');
+        if (t !== 'light' && t !== 'dark') {
+          t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.dataset.bsTheme = t;
+      } catch (e) {}
+    </script>
   </head>
-  <body class="bg-light">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
