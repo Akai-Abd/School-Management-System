@@ -7,6 +7,10 @@ dashboardsRouter.use(requireAuth, requireSchoolContext);
 dashboardsRouter.get('/summary', async (req, res, next) => {
   try {
     const db = req.tenantPrisma!;
+    const can = (perm: string, mod: string) =>
+      req.auth!.enabledModules.has(mod) &&
+      (req.auth!.roles.includes('school_admin') || req.auth!.permissions.has(perm));
+
     const [
       totalStudents,
       totalStaff,
@@ -19,16 +23,20 @@ dashboardsRouter.get('/summary', async (req, res, next) => {
       occupiedBeds,
       totalBeds,
     ] = await Promise.all([
-      db.student.count({ where: { deletedAt: null, status: 'active' } }),
-      db.staff.count({ where: { deletedAt: null, status: 'active' } }),
-      db.leaveRequest.count({ where: { status: 'pending' } }),
-      db.invoice.findMany({ where: { status: { not: 'cancelled' } }, select: { totalAmount: true, discountAmount: true, paidAmount: true } }),
-      db.payment.findMany({ where: { instrumentStatus: { not: 'bounced' } }, select: { amount: true } }),
-      db.book.count({}),
-      db.bookCopy.count({ where: { status: 'available' } }),
-      db.transportRoute.count({}),
-      db.hostelBed.count({ where: { isOccupied: true } }),
-      db.hostelBed.count({}),
+      can('students.view', 'students') ? db.student.count({ where: { deletedAt: null, status: 'active' } }) : 0,
+      can('staff.view', 'staff') ? db.staff.count({ where: { deletedAt: null, status: 'active' } }) : 0,
+      can('attendance.view', 'attendance') ? db.leaveRequest.count({ where: { status: 'pending' } }) : 0,
+      can('fees.view', 'fees')
+        ? db.invoice.findMany({ where: { status: { not: 'cancelled' } }, select: { totalAmount: true, discountAmount: true, paidAmount: true } })
+        : [],
+      can('fees.view', 'fees')
+        ? db.payment.findMany({ where: { instrumentStatus: { not: 'bounced' } }, select: { amount: true } })
+        : [],
+      can('library.view', 'library') ? db.book.count({}) : 0,
+      can('library.view', 'library') ? db.bookCopy.count({ where: { status: 'available' } }) : 0,
+      can('transport.view', 'transport') ? db.transportRoute.count({}) : 0,
+      can('hostel.view', 'hostel') ? db.hostelBed.count({ where: { isOccupied: true } }) : 0,
+      can('hostel.view', 'hostel') ? db.hostelBed.count({}) : 0,
     ]);
 
     const feeCollected = payments.reduce((s, p) => s + Number(p.amount), 0);

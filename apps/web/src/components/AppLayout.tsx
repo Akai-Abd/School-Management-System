@@ -70,6 +70,21 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 const SYSTEM_SETTINGS_TABS = new Set(['users', 'roles', 'audit']);
+const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
+
+export function resolveNavKey(pathname: string, search: string): string {
+  const searchTab = new URLSearchParams(search).get('tab');
+  return pathname === '/settings' && searchTab && SYSTEM_SETTINGS_TABS.has(searchTab)
+    ? `/settings?tab=${searchTab}`
+    : pathname;
+}
+
+export function resolvePageTitle(pathname: string, search: string): string {
+  const effectiveKey = resolveNavKey(pathname, search);
+  const match = ALL_NAV_ITEMS.find((item) => item.to === effectiveKey);
+  if (match) return match.label;
+  return pathname === '/' ? 'Dashboard' : 'Page';
+}
 
 export function AppLayout() {
   const { session, activeMembership, logout, switchSchool, hasPermission, isModuleEnabled } = useAuth();
@@ -88,15 +103,8 @@ export function AppLayout() {
     ),
   })).filter((group) => group.items.length > 0);
 
-  const searchTab = new URLSearchParams(location.search).get('tab');
-  const effectiveKey =
-    location.pathname === '/settings' && searchTab && SYSTEM_SETTINGS_TABS.has(searchTab)
-      ? `/settings?tab=${searchTab}`
-      : location.pathname;
-
-  const allItems = visibleGroups.flatMap((g) => g.items);
-  const currentItem = allItems.find((item) => item.to === effectiveKey);
-  const pageTitle = currentItem?.label ?? 'Dashboard';
+  const effectiveKey = resolveNavKey(location.pathname, location.search);
+  const pageTitle = resolvePageTitle(location.pathname, location.search);
   const publicUrl = activeMembership ? `/public/${activeMembership.schoolSlug}` : '/public/demo-school';
   const initials = (session?.user.fullName ?? 'U')
     .split(/\s+/)

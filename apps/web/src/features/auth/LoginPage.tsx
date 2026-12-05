@@ -3,10 +3,18 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { loginSchema, type DemoQuickSigninRole, type LoginInput } from '@school-erp/contracts';
+import type { AuthMeResponse, DemoQuickSigninRole, LoginInput } from '@school-erp/contracts';
+import { loginSchema } from '@school-erp/contracts';
 import { ApiClientError, apiFetch } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { AuthCardLayout } from './AuthCardLayout';
+
+export function resolvePostLoginPath(me: AuthMeResponse, quickRole?: DemoQuickSigninRole): string {
+  if (me.appMode === 'saas' && me.user.isPlatformAdmin && (!me.activeSchoolId || quickRole === 'super_admin')) {
+    return '/platform';
+  }
+  return '/';
+}
 
 const QUICK_ROLES: Array<{ role: DemoQuickSigninRole; label: string; icon: string }> = [
   { role: 'super_admin', label: 'Superadmin', icon: 'bi-shield-lock-fill' },
@@ -46,8 +54,8 @@ export function LoginPage() {
   async function onSubmit(values: LoginInput) {
     setServerError(null);
     try {
-      await login(values);
-      navigate('/', { replace: true });
+      const me = await login(values);
+      navigate(resolvePostLoginPath(me), { replace: true });
     } catch (err) {
       if (err instanceof ApiClientError && err.code === 'MFA_REQUIRED') {
         setMfaRequired(true);
@@ -62,8 +70,8 @@ export function LoginPage() {
     setServerError(null);
     setBusyRole(role);
     try {
-      await quickSignin(role);
-      navigate('/', { replace: true });
+      const me = await quickSignin(role);
+      navigate(resolvePostLoginPath(me, role), { replace: true });
     } catch (err) {
       setServerError(err instanceof ApiClientError ? err.message : 'Quick sign-in unavailable');
     } finally {

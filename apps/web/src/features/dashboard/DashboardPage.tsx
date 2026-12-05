@@ -41,7 +41,7 @@ export function DashboardPage() {
   const summaryQuery = useQuery({
     queryKey: ['dashboards', 'summary'],
     queryFn: () => apiFetch<DashboardSummaryResponse>('/api/v1/dashboards/summary'),
-    enabled: Boolean(activeMembership),
+    enabled: Boolean(activeMembership) && !isPortalRole,
   });
 
   const portalQuery = useQuery({
@@ -65,80 +65,87 @@ export function DashboardPage() {
     activeMembership?.roles.map((r) => r.replace(/_/g, ' ')).join(', ') || 'Super Admin';
 
   const quickActions = [
-    { label: 'Students', to: '/students', icon: 'bi-people', permission: 'students.view', moduleKey: 'students' },
-    { label: 'Attendance', to: '/attendance', icon: 'bi-calendar-check', permission: 'attendance.view', moduleKey: 'attendance' },
-    { label: 'Fees & Billing', to: '/fees', icon: 'bi-receipt', permission: 'fees.view', moduleKey: 'fees' },
-    { label: 'Website CMS', to: '/website', icon: 'bi-globe', permission: 'website.view', moduleKey: 'website' },
-  ].filter((a) => hasPermission(a.permission) && isModuleEnabled(a.moduleKey));
+    ...(session?.appMode === 'saas' && session.user.isPlatformAdmin
+      ? [{ label: 'Schools', to: '/platform', icon: 'bi-buildings' }]
+      : []),
+    ...[
+      { label: 'Students', to: '/students', icon: 'bi-people', permission: 'students.view', moduleKey: 'students' },
+      { label: 'Attendance', to: '/attendance', icon: 'bi-calendar-check', permission: 'attendance.view', moduleKey: 'attendance' },
+      { label: 'Fees & Billing', to: '/fees', icon: 'bi-receipt', permission: 'fees.view', moduleKey: 'fees' },
+      { label: 'Website CMS', to: '/website', icon: 'bi-globe', permission: 'website.view', moduleKey: 'website' },
+    ].filter((a) => hasPermission(a.permission) && isModuleEnabled(a.moduleKey)),
+  ];
 
   const totalBilled = m ? m.feeCollected + m.feeOutstanding : 0;
   const feePct = totalBilled > 0 && m ? Math.round((m.feeCollected / totalBilled) * 100) : null;
   const hostelPct = m && m.totalBeds > 0 ? Math.round((m.occupiedBeds / m.totalBeds) * 100) : null;
 
-  const statCards = m
-    ? [
-        { label: 'Active Students', value: fmt.format(m.totalStudents), icon: 'bi-people', tone: 'i-primary', to: '/students', permission: 'students.view', moduleKey: 'students' },
-        { label: 'Active Staff', value: fmt.format(m.totalStaff), icon: 'bi-person-badge', tone: 'i-blue', to: '/staff', permission: 'staff.view', moduleKey: 'staff' },
-        {
-          label: 'Fees Collected',
-          value: fmt.format(m.feeCollected),
-          valueClass: m.feeCollected > 0 ? 'text-success' : '',
-          icon: 'bi-cash-stack',
-          tone: 'i-green',
-          to: '/fees',
-          permission: 'fees.view',
-          moduleKey: 'fees',
-          progress: feePct,
-          progressTone: 'bg-success',
-          note: feePct !== null ? `${feePct}% of billed fees` : 'No billed fees yet',
-        },
-        {
-          label: 'Fees Outstanding',
-          value: fmt.format(m.feeOutstanding),
-          valueClass: m.feeOutstanding > 0 ? 'text-danger' : '',
-          icon: 'bi-exclamation-circle',
-          tone: 'i-rose',
-          to: '/fees',
-          permission: 'fees.view',
-          moduleKey: 'fees',
-          note: m.feeOutstanding > 0 ? 'Pending collection' : 'All settled',
-        },
-        {
-          label: 'Pending Leaves',
-          value: fmt.format(m.pendingLeaves),
-          valueClass: m.pendingLeaves > 0 ? 'text-warning' : '',
-          icon: 'bi-calendar2-check',
-          tone: 'i-amber',
-          to: '/attendance',
-          permission: 'attendance.view',
-          moduleKey: 'attendance',
-          note: m.pendingLeaves > 0 ? 'Awaiting review' : 'Queue clear',
-        },
-        {
-          label: 'Library Copies',
-          value: fmt.format(m.availableBookCopies),
-          icon: 'bi-bookshelf',
-          tone: 'i-teal',
-          to: '/library',
-          permission: 'library.view',
-          moduleKey: 'library',
-          note: `${fmt.format(m.totalBooks)} titles in catalog`,
-        },
-        { label: 'Transport Routes', value: fmt.format(m.activeRoutes), icon: 'bi-bus-front', tone: 'i-purple', to: '/transport', permission: 'transport.view', moduleKey: 'transport' },
-        {
-          label: 'Hostel Occupancy',
-          value: `${fmt.format(m.occupiedBeds)}/${fmt.format(m.totalBeds)}`,
-          icon: 'bi-building',
-          tone: 'i-slate',
-          to: '/hostel',
-          permission: 'hostel.view',
-          moduleKey: 'hostel',
-          progress: hostelPct,
-          progressTone: 'bg-primary',
-          note: hostelPct !== null ? `${hostelPct}% beds occupied` : 'No beds configured',
-        },
-      ]
-    : [];
+  const statCards = (
+    m
+      ? [
+          { label: 'Active Students', value: fmt.format(m.totalStudents), icon: 'bi-people', tone: 'i-primary', to: '/students', permission: 'students.view', moduleKey: 'students' },
+          { label: 'Active Staff', value: fmt.format(m.totalStaff), icon: 'bi-person-badge', tone: 'i-blue', to: '/staff', permission: 'staff.view', moduleKey: 'staff' },
+          {
+            label: 'Fees Collected',
+            value: fmt.format(m.feeCollected),
+            valueClass: m.feeCollected > 0 ? 'text-success' : '',
+            icon: 'bi-cash-stack',
+            tone: 'i-green',
+            to: '/fees',
+            permission: 'fees.view',
+            moduleKey: 'fees',
+            progress: feePct,
+            progressTone: 'bg-success',
+            note: feePct !== null ? `${feePct}% of billed fees` : 'No billed fees yet',
+          },
+          {
+            label: 'Fees Outstanding',
+            value: fmt.format(m.feeOutstanding),
+            valueClass: m.feeOutstanding > 0 ? 'text-danger' : '',
+            icon: 'bi-exclamation-circle',
+            tone: 'i-rose',
+            to: '/fees',
+            permission: 'fees.view',
+            moduleKey: 'fees',
+            note: m.feeOutstanding > 0 ? 'Pending collection' : 'All settled',
+          },
+          {
+            label: 'Pending Leaves',
+            value: fmt.format(m.pendingLeaves),
+            valueClass: m.pendingLeaves > 0 ? 'text-warning' : '',
+            icon: 'bi-calendar2-check',
+            tone: 'i-amber',
+            to: '/attendance',
+            permission: 'attendance.view',
+            moduleKey: 'attendance',
+            note: m.pendingLeaves > 0 ? 'Awaiting review' : 'Queue clear',
+          },
+          {
+            label: 'Library Copies',
+            value: fmt.format(m.availableBookCopies),
+            icon: 'bi-bookshelf',
+            tone: 'i-teal',
+            to: '/library',
+            permission: 'library.view',
+            moduleKey: 'library',
+            note: `${fmt.format(m.totalBooks)} titles in catalog`,
+          },
+          { label: 'Transport Routes', value: fmt.format(m.activeRoutes), icon: 'bi-bus-front', tone: 'i-purple', to: '/transport', permission: 'transport.view', moduleKey: 'transport' },
+          {
+            label: 'Hostel Occupancy',
+            value: `${fmt.format(m.occupiedBeds)}/${fmt.format(m.totalBeds)}`,
+            icon: 'bi-building',
+            tone: 'i-slate',
+            to: '/hostel',
+            permission: 'hostel.view',
+            moduleKey: 'hostel',
+            progress: hostelPct,
+            progressTone: 'bg-primary',
+            note: hostelPct !== null ? `${hostelPct}% beds occupied` : 'No beds configured',
+          },
+        ]
+      : []
+  ).filter((card) => hasPermission(card.permission) && isModuleEnabled(card.moduleKey));
 
   return (
     <div className="d-flex flex-column gap-4">
@@ -176,41 +183,44 @@ export function DashboardPage() {
         )}
       </section>
 
-      {m && !isPortalRole && (
+      {m && !isPortalRole && statCards.length > 0 && (
         <div className="row g-3">
-          {statCards.map((card) => {
-            const canOpen = hasPermission(card.permission) && isModuleEnabled(card.moduleKey);
-            const inner = (
-              <div className="stat-card">
-                <span className={`stat-icon ${card.tone}`}>
-                  <i className={`bi ${card.icon}`} aria-hidden="true" />
-                </span>
-                <div className="flex-grow-1 min-w-0">
-                  <div className="stat-label">{card.label}</div>
-                  <div className={`stat-value ${card.valueClass ?? ''}`}>{card.value}</div>
-                  {card.progress !== undefined && card.progress !== null && (
-                    <div className="progress mt-2" aria-label={`${card.label} ${card.progress}%`}>
-                      <div className={`progress-bar ${card.progressTone}`} style={{ width: `${card.progress}%` }} />
-                    </div>
-                  )}
-                  {card.note && <div className="stat-note">{card.note}</div>}
+          {statCards.map((card) => (
+            <div className="col-sm-6 col-xl-3" key={card.label}>
+              <Link to={card.to} className="stat-card-link">
+                <div className="stat-card">
+                  <span className={`stat-icon ${card.tone}`}>
+                    <i className={`bi ${card.icon}`} aria-hidden="true" />
+                  </span>
+                  <div className="flex-grow-1 min-w-0">
+                    <div className="stat-label">{card.label}</div>
+                    <div className={`stat-value ${card.valueClass ?? ''}`}>{card.value}</div>
+                    {card.progress !== undefined && card.progress !== null && (
+                      <div className="progress mt-2" aria-label={`${card.label} ${card.progress}%`}>
+                        <div className={`progress-bar ${card.progressTone}`} style={{ width: `${card.progress}%` }} />
+                      </div>
+                    )}
+                    {card.note && <div className="stat-note">{card.note}</div>}
+                  </div>
                 </div>
-              </div>
-            );
-
-            return (
-              <div className="col-sm-6 col-xl-3" key={card.label}>
-                {canOpen ? (
-                  <Link to={card.to} className="stat-card-link">
-                    {inner}
-                  </Link>
-                ) : (
-                  inner
-                )}
-              </div>
-            );
-          })}
+              </Link>
+            </div>
+          ))}
         </div>
+      )}
+
+      {m && !isPortalRole && statCards.length === 0 && (
+        <EmptyState
+          title="No Dashboard Modules Available"
+          description="Use the sidebar to open the sections enabled for your role."
+        />
+      )}
+
+      {isPortalRole && !portalQuery.isLoading && (portalQuery.data?.students.length ?? 0) === 0 && (
+        <EmptyState
+          title="No Linked Student Records"
+          description="No student profiles are linked to this account yet."
+        />
       )}
 
       {isPortalRole && (portalQuery.data?.students.length ?? 0) > 0 && (

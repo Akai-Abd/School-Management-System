@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { AuthMeResponse } from '@school-erp/contracts';
 import { apiFetch, getCsrfToken, setCsrfToken } from '../src/api/client';
+import { resolvePageTitle } from '../src/components/AppLayout';
 import { applyTheme, resolveTheme, THEME_STORAGE_KEY } from '../src/components/ThemeToggle';
+import { resolvePostLoginPath } from '../src/features/auth/LoginPage';
 
 describe('Web API client', () => {
   it('should attach X-CSRF-Token on mutating requests and omit on GET', async () => {
@@ -38,5 +41,30 @@ describe('Theme helpers', () => {
     applyTheme('dark', root, { setItem });
     expect(root.dataset.bsTheme).toBe('dark');
     expect(setItem).toHaveBeenCalledWith(THEME_STORAGE_KEY, 'dark');
+  });
+});
+
+describe('Navigation and post-login routing', () => {
+  it('should resolve page titles even when a route is hidden from the sidebar', () => {
+    expect(resolvePageTitle('/', '')).toBe('Dashboard');
+    expect(resolvePageTitle('/settings', '')).toBe('School Settings');
+    expect(resolvePageTitle('/settings', '?tab=audit')).toBe('Audit Logs');
+    expect(resolvePageTitle('/platform', '')).toBe('Schools');
+    expect(resolvePageTitle('/unknown-path', '')).toBe('Page');
+  });
+
+  it('should route SaaS superadmins to /platform and school users to /', () => {
+    const baseSession: AuthMeResponse = {
+      user: { id: 'u1', email: 'a@school.local', fullName: 'Admin', isPlatformAdmin: true, mfaEnabled: false },
+      activeSchoolId: 's1',
+      memberships: [],
+      csrfToken: 'csrf',
+      appMode: 'saas',
+    };
+
+    expect(resolvePostLoginPath(baseSession, 'super_admin')).toBe('/platform');
+    expect(resolvePostLoginPath({ ...baseSession, activeSchoolId: null })).toBe('/platform');
+    expect(resolvePostLoginPath({ ...baseSession, appMode: 'standalone' }, 'super_admin')).toBe('/');
+    expect(resolvePostLoginPath({ ...baseSession, user: { ...baseSession.user, isPlatformAdmin: false } }, 'school_admin')).toBe('/');
   });
 });
