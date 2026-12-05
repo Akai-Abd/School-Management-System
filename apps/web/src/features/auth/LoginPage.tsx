@@ -190,10 +190,6 @@ export function LoginPage() {
               </button>
             ))}
           </div>
-          <div className="text-muted small mt-2">
-            <i className="bi bi-info-circle me-1" aria-hidden="true" />
-            Demo mode only. Set <code>ENABLE_DEMO_QUICK_SIGNIN=false</code> to disable.
-          </div>
         </div>
       )}
     </AuthCardLayout>
