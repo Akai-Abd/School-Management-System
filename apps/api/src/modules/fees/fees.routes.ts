@@ -132,7 +132,6 @@ feesRouter.post('/fee-structures', requireCsrf, requirePermission('fees.create')
         name: req.body.name,
         items: {
           create: req.body.items.map((it: { feeTypeId: string; amount: number }) => ({
-            schoolId,
             feeTypeId: it.feeTypeId,
             amount: it.amount,
           })),
@@ -181,7 +180,6 @@ feesRouter.post('/invoices', requireCsrf, requirePermission('fees.create'), vali
           status: computeInvoiceStatus(totalAmount, req.body.discountAmount, 0),
           items: {
             create: req.body.items.map((it: { feeTypeId: string; description: string; amount: number }) => ({
-              schoolId,
               feeTypeId: it.feeTypeId,
               description: it.description,
               amount: it.amount,

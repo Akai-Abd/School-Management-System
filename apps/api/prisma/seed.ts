@@ -447,6 +447,39 @@ export async function seedDemoShowcaseData() {
     });
   }
 
+  const parentUser = await prisma.user.findFirst({ where: { email: 'parent@school.local', deletedAt: null } });
+  const firstStudent = await prisma.student.findFirst({
+    where: { schoolId: school.id, deletedAt: null },
+    orderBy: { admissionNumber: 'asc' },
+  });
+  if (parentUser && firstStudent) {
+    let guardian = await prisma.guardian.findFirst({
+      where: { schoolId: school.id, userId: parentUser.id, deletedAt: null },
+    });
+    if (!guardian) {
+      guardian = await prisma.guardian.create({
+        data: {
+          schoolId: school.id,
+          userId: parentUser.id,
+          fullName: parentUser.fullName,
+          phone: '9800000001',
+          email: parentUser.email,
+        },
+      });
+    }
+    await prisma.studentGuardian.upsert({
+      where: { studentId_guardianId: { studentId: firstStudent.id, guardianId: guardian.id } },
+      update: {},
+      create: {
+        schoolId: school.id,
+        studentId: firstStudent.id,
+        guardianId: guardian.id,
+        relationship: 'Parent',
+        isPrimary: true,
+      },
+    });
+  }
+
   console.log(`Seeded showcase content for school (${school.slug}).`);
 }
 

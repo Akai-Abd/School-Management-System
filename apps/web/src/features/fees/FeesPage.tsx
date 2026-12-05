@@ -89,6 +89,16 @@ export function FeesPage() {
     onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Failed to add fee type'),
   });
 
+  const createFeeStructure = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      apiFetch('/api/v1/fees/fee-structures', { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: async () => {
+      setNotice('Fee structure created.');
+      await queryClient.invalidateQueries({ queryKey: ['fees'] });
+    },
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Failed to create fee structure'),
+  });
+
   const createInvoice = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
       apiFetch('/api/v1/fees/invoices', { method: 'POST', body: JSON.stringify(body) }),
@@ -195,6 +205,55 @@ export function FeesPage() {
           <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Refunded</div><div className="h5 mb-0">{summary.totalRefunded}</div></div></div>
         </div>
       )}
+
+      <form
+        className="card border-0 shadow-sm p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          const classId = String(fd.get('classId') ?? '');
+          createFeeStructure.mutate({
+            name: String(fd.get('name') ?? ''),
+            academicYearId: String(fd.get('academicYearId') ?? ''),
+            classId: classId || undefined,
+            items: [{ feeTypeId: String(fd.get('feeTypeId') ?? ''), amount: Number(fd.get('amount') ?? 0) }],
+          });
+          e.currentTarget.reset();
+        }}
+      >
+        <h2 className="h6 mb-2">Create Fee Structure ({feeStructures.length})</h2>
+        <div className="row g-2 align-items-center">
+          <div className="col-md-3">
+            <input name="name" minLength={2} maxLength={120} className="form-control form-control-sm" placeholder="Term 1 Fee" required />
+          </div>
+          <div className="col-md-2">
+            <select name="academicYearId" className="form-select form-select-sm" required>
+              <option value="">Academic Year...</option>
+              {years.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}
+            </select>
+          </div>
+          <div className="col-md-2">
+            <select name="classId" className="form-select form-select-sm">
+              <option value="">All Classes</option>
+              {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div className="col-md-2">
+            <select name="feeTypeId" className="form-select form-select-sm" required>
+              <option value="">Fee Type...</option>
+              {feeTypes.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </div>
+          <div className="col-md-1">
+            <input name="amount" type="number" min="1" step="0.01" className="form-control form-control-sm" placeholder="Amt" required />
+          </div>
+          <div className="col-md-2">
+            <button type="submit" className="btn btn-sm btn-primary w-100" disabled={createFeeStructure.isPending}>
+              {createFeeStructure.isPending ? 'Saving...' : 'Add Structure'}
+            </button>
+          </div>
+        </div>
+      </form>
 
       <form
         className="card border-0 shadow-sm p-3"

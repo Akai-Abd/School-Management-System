@@ -235,6 +235,7 @@ describe('Phase 5 online exams, SSR website, and role dashboards', () => {
 
     const res = await request(app).get('/public/demo-school/admissions?error=Phishing+link');
     if (res.status === 200) {
+      expect(res.headers['referrer-policy']).toBe('same-origin');
       expect(res.text).not.toContain('Phishing link');
     } else {
       expect(res.status).toBe(404);

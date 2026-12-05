@@ -301,6 +301,12 @@ websiteAdminRouter.patch('/inquiries/:id', requireCsrf, requirePermission('websi
 /** Unauthenticated server-rendered public school website (M17-AC2..AC6). */
 export const publicWebsiteRouter = Router();
 
+// Allow same-origin form POSTs on SSR pages to include real Origin/Referer instead of Chromium's `Origin: null` under `no-referrer`.
+publicWebsiteRouter.use((_req, res, next) => {
+  res.setHeader('Referrer-Policy', 'same-origin');
+  next();
+});
+
 const publicFormRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: env.NODE_ENV === 'test' ? 1000 : 15,

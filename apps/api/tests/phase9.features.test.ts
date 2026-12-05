@@ -246,15 +246,18 @@ describe('Phase 9 school ERP features', () => {
 
     // Fee structure + bulk invoicing (idempotent) + reminders + online signature verification
     const feeType = await prisma.feeType.create({ data: { schoolId, name: 'Tuition', code: 'TUIT' } });
-    const feeStructure = await prisma.feeStructure.create({
-      data: {
-        schoolId,
+    const fsRes = await request(app)
+      .post('/api/v1/fees/fee-structures')
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({
         academicYearId: year.id,
         classId: cls.id,
         name: 'Term 1 Fee',
-        items: { create: [{ feeTypeId: feeType.id, amount: 5000 }] },
-      },
-    });
+        items: [{ feeTypeId: feeType.id, amount: 5000 }],
+      });
+    expect(fsRes.status).toBe(201);
+    const feeStructure = fsRes.body as { id: string };
 
     const bulk1 = await request(app)
       .post('/api/v1/fees/invoices/bulk')
@@ -298,6 +301,18 @@ describe('Phase 9 school ERP features', () => {
     expect(portalRes.body.students[0].invoices[0].status).toBe('paid');
     expect(Array.isArray(portalRes.body.students[0].homework)).toBe(true);
     expect(Array.isArray(portalRes.body.students[0].timetable)).toBe(true);
+
+    const singleInvRes = await request(app)
+      .post('/api/v1/fees/invoices')
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({
+        studentId,
+        academicYearId: year.id,
+        dueDate: '2026-12-10',
+        items: [{ feeTypeId: feeType.id, description: 'Admission Fee', amount: 500 }],
+      });
+    expect(singleInvRes.status).toBe(201);
 
     const pdfRes = await request(app).get(`/api/v1/exams/report-card/${studentId}.pdf`).set('Cookie', parentCookie);
     expect(pdfRes.status).toBe(200);
