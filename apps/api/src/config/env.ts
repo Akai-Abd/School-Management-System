@@ -49,13 +49,6 @@ const envSchema = z
         message: 'Production requires a non-default SESSION_SECRET',
       });
     }
-    if (data.NODE_ENV === 'production' && data.ENABLE_DEMO_QUICK_SIGNIN) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['ENABLE_DEMO_QUICK_SIGNIN'],
-        message: 'ENABLE_DEMO_QUICK_SIGNIN cannot be enabled in production',
-      });
-    }
     if (data.STORAGE_DRIVER === 's3') {
       for (const key of ['S3_BUCKET', 'S3_REGION', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const) {
         if (!data[key]) {

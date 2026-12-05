@@ -46,7 +46,7 @@ function setSessionCookie(res: Response, rawSessionToken: string, expiresAt: Dat
 }
 
 function isQuickSigninEnabled(): boolean {
-  return env.NODE_ENV !== 'production' && env.ENABLE_DEMO_QUICK_SIGNIN;
+  return env.ENABLE_DEMO_QUICK_SIGNIN;
 }
 
 authRouter.get('/demo-config', (_req, res) => {

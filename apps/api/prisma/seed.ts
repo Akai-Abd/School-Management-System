@@ -166,7 +166,7 @@ const DEMO_USERS: Array<{
 ];
 
 export async function seedDemoRoleUsers() {
-  if (process.env.NODE_ENV === 'production' || process.env.ENABLE_DEMO_QUICK_SIGNIN !== 'true') {
+  if (process.env.ENABLE_DEMO_QUICK_SIGNIN !== 'true') {
     return;
   }
 
@@ -234,7 +234,7 @@ export async function seedDemoRoleUsers() {
 }
 
 export async function seedDemoShowcaseData() {
-  if (process.env.NODE_ENV === 'production' || process.env.ENABLE_DEMO_QUICK_SIGNIN !== 'true') {
+  if (process.env.ENABLE_DEMO_QUICK_SIGNIN !== 'true') {
     return;
   }
 

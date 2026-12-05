@@ -222,12 +222,12 @@ export async function loginWithPassword(
   return issueUserSession(user.id, activeSchoolId, 'auth.login', meta, input.rememberMe);
 }
 
-/** Development/demo-only passwordless role login; always disabled in production. */
+/** Demo passwordless role login; gated by ENABLE_DEMO_QUICK_SIGNIN. */
 export async function quickSigninAsDemoRole(
   roleKey: DemoQuickSigninRole,
   meta: LoginMeta,
 ): Promise<LoginResult> {
-  if (env.NODE_ENV === 'production' || !env.ENABLE_DEMO_QUICK_SIGNIN) {
+  if (!env.ENABLE_DEMO_QUICK_SIGNIN) {
     throw Errors.notFound('Quick sign-in is disabled');
   }
 

@@ -129,20 +129,34 @@ describe('Phase 0 foundation security & configuration', () => {
     expect(unauthFiles.status).toBe(401);
   });
 
-  it('should reject ENABLE_DEMO_QUICK_SIGNIN in production and return 404 when disabled', async () => {
-    expect(() =>
+  it('should default ENABLE_DEMO_QUICK_SIGNIN to false in production, allow explicit opt-in, and return 404 when disabled', async () => {
+    expect(
+      loadEnv({
+        NODE_ENV: 'production',
+        SESSION_SECRET: 'non-default-prod-secret-value-1234',
+      }).ENABLE_DEMO_QUICK_SIGNIN,
+    ).toBe(false);
+
+    expect(
       loadEnv({
         NODE_ENV: 'production',
         SESSION_SECRET: 'non-default-prod-secret-value-1234',
         ENABLE_DEMO_QUICK_SIGNIN: 'true',
-      }),
-    ).toThrow();
+      }).ENABLE_DEMO_QUICK_SIGNIN,
+    ).toBe(true);
 
     const { env } = await import('../src/config/env.js');
-    const prev = env.ENABLE_DEMO_QUICK_SIGNIN;
-    env.ENABLE_DEMO_QUICK_SIGNIN = false;
+    const prevEnabled = env.ENABLE_DEMO_QUICK_SIGNIN;
+    const prevNodeEnv = env.NODE_ENV;
+    env.NODE_ENV = 'production';
+    env.ENABLE_DEMO_QUICK_SIGNIN = true;
     try {
       const app = createApp();
+      const enabledCfg = await request(app).get('/api/v1/auth/demo-config');
+      expect(enabledCfg.status).toBe(200);
+      expect(enabledCfg.body.quickSigninEnabled).toBe(true);
+
+      env.ENABLE_DEMO_QUICK_SIGNIN = false;
       const cfg = await request(app).get('/api/v1/auth/demo-config');
       expect(cfg.status).toBe(200);
       expect(cfg.body.quickSigninEnabled).toBe(false);
@@ -150,7 +164,8 @@ describe('Phase 0 foundation security & configuration', () => {
       const quick = await request(app).post('/api/v1/auth/quick-signin').send({ role: 'teacher' });
       expect(quick.status).toBe(404);
     } finally {
-      env.ENABLE_DEMO_QUICK_SIGNIN = prev;
+      env.ENABLE_DEMO_QUICK_SIGNIN = prevEnabled;
+      env.NODE_ENV = prevNodeEnv;
     }
   });
 });
