@@ -130,7 +130,14 @@ export function PlatformPage() {
   });
 
   if (schoolsQuery.isLoading) return <LoadingState label="Loading SaaS schools..." />;
-  if (schoolsQuery.isError) return <ErrorState message="Platform routes require SaaS Super Admin mode." />;
+  if (schoolsQuery.isError) {
+    const err = schoolsQuery.error;
+    const message =
+      err instanceof ApiClientError && err.status !== 403 && err.status !== 404
+        ? `${err.message} (HTTP ${err.status})`
+        : 'Platform routes require SaaS Super Admin mode.';
+    return <ErrorState message={message} onRetry={() => void schoolsQuery.refetch()} />;
+  }
 
   const plans = plansQuery.data?.items ?? [];
   const schools = schoolsQuery.data?.items ?? [];

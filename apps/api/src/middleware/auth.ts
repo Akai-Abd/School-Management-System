@@ -30,101 +30,105 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
-  const rawSid = req.cookies?.[SESSION_COOKIE_NAME];
-  if (!rawSid || typeof rawSid !== 'string') {
-    return next(Errors.unauthorized());
-  }
+  try {
+    const rawSid = req.cookies?.[SESSION_COOKIE_NAME];
+    if (!rawSid || typeof rawSid !== 'string') {
+      return next(Errors.unauthorized());
+    }
 
-  const session = await prisma.session.findUnique({
-    where: { tokenHash: hashToken(rawSid) },
-    include: {
-      user: true,
-    },
-  });
-
-  if (
-    !session ||
-    session.revokedAt !== null ||
-    session.expiresAt <= new Date() ||
-    !session.user.isActive ||
-    session.user.deletedAt !== null
-  ) {
-    return next(Errors.unauthorized('Session expired or invalid'));
-  }
-
-  const permissions = new Set<string>();
-  const roles: string[] = [];
-  const enabledModules = new Set<string>();
-  let subscriptionBlockedReason: string | undefined;
-
-  if (session.activeSchoolId) {
-    const membership = await prisma.schoolMembership.findUnique({
-      where: {
-        schoolId_userId: {
-          schoolId: session.activeSchoolId,
-          userId: session.userId,
-        },
-      },
+    const session = await prisma.session.findUnique({
+      where: { tokenHash: hashToken(rawSid) },
       include: {
-        school: {
-          include: {
-            modules: true,
-            subscription: true,
+        user: true,
+      },
+    });
+
+    if (
+      !session ||
+      session.revokedAt !== null ||
+      session.expiresAt <= new Date() ||
+      !session.user.isActive ||
+      session.user.deletedAt !== null
+    ) {
+      return next(Errors.unauthorized('Session expired or invalid'));
+    }
+
+    const permissions = new Set<string>();
+    const roles: string[] = [];
+    const enabledModules = new Set<string>();
+    let subscriptionBlockedReason: string | undefined;
+
+    if (session.activeSchoolId) {
+      const membership = await prisma.schoolMembership.findUnique({
+        where: {
+          schoolId_userId: {
+            schoolId: session.activeSchoolId,
+            userId: session.userId,
           },
         },
-        userRoles: {
-          include: {
-            role: {
-              include: {
-                rolePermissions: {
-                  include: { permission: true },
+        include: {
+          school: {
+            include: {
+              modules: true,
+              subscription: true,
+            },
+          },
+          userRoles: {
+            include: {
+              role: {
+                include: {
+                  rolePermissions: {
+                    include: { permission: true },
+                  },
                 },
               },
             },
           },
         },
-      },
-    });
+      });
 
-    if (
-      !membership ||
-      membership.status !== 'active' ||
-      membership.school.status !== 'active' ||
-      membership.school.deletedAt !== null
-    ) {
-      return next(Errors.forbidden('No active membership for selected school'));
-    }
+      if (
+        !membership ||
+        membership.status !== 'active' ||
+        membership.school.status !== 'active' ||
+        membership.school.deletedAt !== null
+      ) {
+        return next(Errors.forbidden('No active membership for selected school'));
+      }
 
-    subscriptionBlockedReason = getSubscriptionBlockReason(membership.school.subscription);
+      subscriptionBlockedReason = getSubscriptionBlockReason(membership.school.subscription);
 
-    for (const modKey of resolveEnabledModules(membership.school.modules)) {
-      enabledModules.add(modKey);
-    }
+      for (const modKey of resolveEnabledModules(membership.school.modules)) {
+        enabledModules.add(modKey);
+      }
 
-    for (const ur of membership.userRoles) {
-      if (ur.role.deletedAt !== null) continue;
-      roles.push(ur.role.key);
-      for (const rp of ur.role.rolePermissions) {
-        permissions.add(rp.permission.code);
+      for (const ur of membership.userRoles) {
+        if (ur.role.deletedAt !== null) continue;
+        roles.push(ur.role.key);
+        for (const rp of ur.role.rolePermissions) {
+          permissions.add(rp.permission.code);
+        }
       }
     }
+
+    req.auth = {
+      sessionId: session.id,
+      userId: session.userId,
+      email: session.user.email,
+      fullName: session.user.fullName,
+      isPlatformAdmin: session.user.isPlatformAdmin,
+      activeSchoolId: session.activeSchoolId,
+      csrfToken: session.csrfToken,
+      permissions,
+      roles,
+      enabledModules,
+      subscriptionBlockedReason,
+    };
+
+    next();
+  } catch (err) {
+    next(err);
   }
-
-  req.auth = {
-    sessionId: session.id,
-    userId: session.userId,
-    email: session.user.email,
-    fullName: session.user.fullName,
-    isPlatformAdmin: session.user.isPlatformAdmin,
-    activeSchoolId: session.activeSchoolId,
-    csrfToken: session.csrfToken,
-    permissions,
-    roles,
-    enabledModules,
-    subscriptionBlockedReason,
-  };
-
-  next();
 }
 
 export function requireCsrf(req: Request, _res: Response, next: NextFunction) {
