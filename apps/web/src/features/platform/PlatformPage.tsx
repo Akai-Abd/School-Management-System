@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { CONFIGURABLE_MODULE_KEYS } from '@school-erp/contracts';
 import { apiFetch, ApiClientError } from '../../api/client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
@@ -49,10 +50,14 @@ interface PlatformAuditItem {
 }
 
 type PlatformTab = 'schools' | 'plans' | 'audit';
+const VALID_PLATFORM_TABS = new Set<PlatformTab>(['schools', 'plans', 'audit']);
 
 export function PlatformPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<PlatformTab>('schools');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab');
+  const tab: PlatformTab = rawTab && VALID_PLATFORM_TABS.has(rawTab as PlatformTab) ? (rawTab as PlatformTab) : 'schools';
+  const setTab = (next: PlatformTab) => setSearchParams(next === 'schools' ? {} : { tab: next });
   const [notice, setNotice] = useState<string | null>(null);
   const [subEditorSchoolId, setSubEditorSchoolId] = useState<string | null>(null);
   const [grantSchoolId, setGrantSchoolId] = useState<string | null>(null);

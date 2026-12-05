@@ -192,13 +192,18 @@ export async function seedDemoRoleUsers() {
       user = await prisma.user.update({ where: { id: user.id }, data: { isPlatformAdmin: true } });
     }
 
+    // Superadmin operates at platform scope without a standing school_admin membership (PRD §4.1).
+    if (spec.roleKey === 'super_admin') {
+      continue;
+    }
+
     const membership = await prisma.schoolMembership.upsert({
       where: { schoolId_userId: { schoolId: school.id, userId: user.id } },
       update: { status: 'active' },
       create: { schoolId: school.id, userId: user.id },
     });
 
-    const roleKey = spec.roleKey === 'super_admin' ? 'school_admin' : spec.roleKey;
+    const roleKey = spec.roleKey;
     let role = await prisma.role.findFirst({ where: { schoolId: school.id, key: roleKey, deletedAt: null } });
     if (!role) {
       role = await prisma.role.create({

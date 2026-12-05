@@ -213,6 +213,8 @@ export async function loginWithPassword(
       throw Errors.forbidden('User is not an active member of the requested school');
     }
     activeSchoolId = input.schoolId;
+  } else if (user.isPlatformAdmin && env.APP_MODE === 'saas') {
+    activeSchoolId = null;
   } else if (user.memberships.length > 0) {
     activeSchoolId = user.memberships[0]!.schoolId;
   } else if (!user.isPlatformAdmin) {
@@ -272,9 +274,15 @@ export async function quickSigninAsDemoRole(
     throw Errors.notFound(`Demo account for role "${roleKey}" is not seeded`);
   }
 
-  const activeSchoolId = user.memberships[0]?.schoolId ?? (user.isPlatformAdmin ? null : (() => {
-    throw Errors.forbidden('No active school membership');
-  })());
+  const activeSchoolId =
+    roleKey === 'super_admin' && env.APP_MODE === 'saas'
+      ? null
+      : user.memberships[0]?.schoolId ??
+        (user.isPlatformAdmin
+          ? null
+          : (() => {
+              throw Errors.forbidden('No active school membership');
+            })());
 
   return issueUserSession(user.id, activeSchoolId, 'auth.quick_signin', meta);
 }

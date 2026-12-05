@@ -60,9 +60,16 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    section: 'System',
+    section: 'Platform',
     items: [
       { label: 'Schools', to: '/platform', icon: 'bi-buildings', saasAdminOnly: true },
+      { label: 'Subscription Plans', to: '/platform?tab=plans', icon: 'bi-layers', saasAdminOnly: true },
+      { label: 'Platform Audit Logs', to: '/platform?tab=audit', icon: 'bi-journal-text', saasAdminOnly: true },
+    ],
+  },
+  {
+    section: 'System',
+    items: [
       { label: 'Users & Admins', to: '/settings?tab=users', icon: 'bi-people-fill', permission: 'users.view' },
       { label: 'Roles & Permissions', to: '/settings?tab=roles', icon: 'bi-shield-check', permission: 'roles.view' },
       { label: 'Audit Logs', to: '/settings?tab=audit', icon: 'bi-clipboard-check', permission: 'audit_logs.view' },
@@ -71,17 +78,38 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 const SETTINGS_TAB_LINKS = new Set(['users', 'roles', 'audit', 'billing']);
+const PLATFORM_TAB_LINKS = new Set(['plans', 'audit']);
 const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 export function resolveNavKey(pathname: string, search: string): string {
   const searchTab = new URLSearchParams(search).get('tab');
-  return pathname === '/settings' && searchTab && SETTINGS_TAB_LINKS.has(searchTab)
-    ? `/settings?tab=${searchTab}`
-    : pathname;
+  if (pathname === '/settings' && searchTab && SETTINGS_TAB_LINKS.has(searchTab)) {
+    return `/settings?tab=${searchTab}`;
+  }
+  if (pathname === '/platform' && searchTab && PLATFORM_TAB_LINKS.has(searchTab)) {
+    return `/platform?tab=${searchTab}`;
+  }
+  return pathname;
 }
 
 export function resolvePageTitle(effectiveKey: string): string {
   return ALL_NAV_ITEMS.find((item) => item.to === effectiveKey)?.label ?? (effectiveKey === '/' ? 'Dashboard' : 'Page');
+}
+
+export function getVisibleNavGroups(opts: {
+  isSaasAdmin: boolean;
+  hasPermission: (code: string) => boolean;
+  isModuleEnabled: (moduleKey: string) => boolean;
+}) {
+  return NAV_GROUPS.map((group) => ({
+    section: group.section,
+    items: group.items.filter(
+      (item) =>
+        (!item.saasAdminOnly || opts.isSaasAdmin) &&
+        (!item.permission || opts.hasPermission(item.permission)) &&
+        (!item.moduleKey || opts.isModuleEnabled(item.moduleKey)),
+    ),
+  })).filter((group) => group.items.length > 0);
 }
 
 export function AppLayout() {
@@ -90,16 +118,8 @@ export function AppLayout() {
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const isSaasAdmin = session?.appMode === 'saas' && session.user.isPlatformAdmin;
-  const visibleGroups = NAV_GROUPS.map((group) => ({
-    section: group.section,
-    items: group.items.filter(
-      (item) =>
-        (!item.saasAdminOnly || isSaasAdmin) &&
-        (!item.permission || hasPermission(item.permission)) &&
-        (!item.moduleKey || isModuleEnabled(item.moduleKey)),
-    ),
-  })).filter((group) => group.items.length > 0);
+  const isSaasAdmin = Boolean(session?.appMode === 'saas' && session.user.isPlatformAdmin);
+  const visibleGroups = getVisibleNavGroups({ isSaasAdmin, hasPermission, isModuleEnabled });
 
   const effectiveKey = resolveNavKey(location.pathname, location.search);
   const pageTitle = resolvePageTitle(effectiveKey);
@@ -129,7 +149,7 @@ export function AppLayout() {
           <img src="/assets/images/logo.svg" alt="Akai" />
           <div>
             <div className="brand-name">Akai</div>
-            <div className="brand-sub">{activeMembership?.schoolName ?? 'School ERP'}</div>
+            <div className="brand-sub">{activeMembership?.schoolName ?? (isSaasAdmin ? 'Platform Admin' : 'School ERP')}</div>
           </div>
         </div>
 
@@ -154,12 +174,14 @@ export function AppLayout() {
           </nav>
         </div>
 
-        <div className="sidebar-footer">
-          <a href={publicUrl} target="_blank" rel="noreferrer" className="text-decoration-none text-reset">
-            <i className="bi bi-box-arrow-up-right me-1" aria-hidden="true" />
-            Public School Website
-          </a>
-        </div>
+        {activeMembership && (
+          <div className="sidebar-footer">
+            <a href={publicUrl} target="_blank" rel="noreferrer" className="text-decoration-none text-reset">
+              <i className="bi bi-box-arrow-up-right me-1" aria-hidden="true" />
+              Public School Website
+            </a>
+          </div>
+        )}
       </aside>
 
       <div className="main-wrap">
@@ -187,7 +209,7 @@ export function AppLayout() {
           </div>
 
           <div className="topbar-actions">
-            {session && session.memberships.length > 1 && (
+            {session && (session.memberships.length > 1 || (isSaasAdmin && session.memberships.length > 0)) && (
               <select
                 className="form-select form-select-sm me-2"
                 aria-label="Active school"
@@ -195,6 +217,7 @@ export function AppLayout() {
                 value={session.activeSchoolId ?? ''}
                 onChange={(e) => void switchSchool(e.target.value || null)}
               >
+                {isSaasAdmin && <option value="">Platform Mode</option>}
                 {session.memberships.map((m) => (
                   <option key={m.schoolId} value={m.schoolId}>
                     {m.schoolName}
@@ -209,7 +232,7 @@ export function AppLayout() {
               <span className="avatar avatar-sm">{initials}</span>
               <div className="profile-meta">
                 <strong>{session?.user.fullName}</strong>
-                <span>{activeMembership?.roles[0] ?? 'User'}</span>
+                <span>{activeMembership?.roles[0] ?? (isSaasAdmin ? 'Super Admin' : 'User')}</span>
               </div>
             </div>
 
@@ -226,7 +249,7 @@ export function AppLayout() {
 
         <footer className="page-footer d-flex justify-content-between align-items-center">
           <span>&copy; {new Date().getFullYear()} Akai School Management System</span>
-          <span>{activeMembership?.schoolName ?? 'Standalone'}</span>
+          <span>{activeMembership?.schoolName ?? (isSaasAdmin ? 'Platform Mode' : 'Standalone')}</span>
         </footer>
       </div>
     </div>

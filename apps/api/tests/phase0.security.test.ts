@@ -169,6 +169,42 @@ describe('Phase 0 foundation security & configuration', () => {
         findSpy.mockRestore();
       }
 
+      const prevAppMode = env.APP_MODE;
+      env.APP_MODE = 'saas';
+      const superFindSpy = vi.spyOn(prisma.user, 'findFirst').mockResolvedValue({
+        id: 'super-1',
+        isPlatformAdmin: true,
+        memberships: [{ schoolId: 'stale-school-id' }],
+      } as never);
+      const sessionSpy = vi.spyOn(prisma.session, 'create').mockResolvedValue({} as never);
+      const auditSpy = vi.spyOn(prisma.auditLog, 'create').mockResolvedValue({} as never);
+      const userUniqueSpy = vi.spyOn(prisma.user, 'findUnique').mockResolvedValue({
+        id: 'super-1',
+        email: 'superadmin@school.local',
+        fullName: 'Platform Superadmin',
+        isPlatformAdmin: true,
+        isActive: true,
+        deletedAt: null,
+        mfaMethods: [],
+        memberships: [],
+      } as never);
+      try {
+        const saasQuick = await request(app).post('/api/v1/auth/quick-signin').send({ role: 'super_admin' });
+        expect(saasQuick.status).toBe(200);
+        expect(saasQuick.body.activeSchoolId).toBeNull();
+        expect(sessionSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ activeSchoolId: null }),
+          }),
+        );
+      } finally {
+        env.APP_MODE = prevAppMode;
+        superFindSpy.mockRestore();
+        sessionSpy.mockRestore();
+        auditSpy.mockRestore();
+        userUniqueSpy.mockRestore();
+      }
+
       env.ENABLE_DEMO_QUICK_SIGNIN = false;
       const cfg = await request(app).get('/api/v1/auth/demo-config');
       expect(cfg.status).toBe(200);
