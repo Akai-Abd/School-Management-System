@@ -184,16 +184,19 @@ staffRouter.patch('/:id/status', requireCsrf, requirePermission('staff.update'),
 
     const effectiveDate = new Date(req.body.effectiveDate);
 
-    await prisma.$transaction([
-      prisma.staff.update({
+    await prisma.$transaction(async (tx) => {
+      if (existing.status !== 'active' && req.body.status === 'active') {
+        await assertSchoolQuota(tx, schoolId, 'staff', 1);
+      }
+      await tx.staff.update({
         where: { id: existing.id },
         data: {
           status: req.body.status,
           ...(req.body.departmentId !== undefined ? { departmentId: req.body.departmentId } : {}),
           ...(req.body.designationId !== undefined ? { designationId: req.body.designationId } : {}),
         },
-      }),
-      prisma.staffEmploymentHistory.create({
+      });
+      await tx.staffEmploymentHistory.create({
         data: {
           schoolId,
           staffId: existing.id,
@@ -203,8 +206,8 @@ staffRouter.patch('/:id/status', requireCsrf, requirePermission('staff.update'),
           designationId: req.body.designationId ?? existing.designationId,
           notes: req.body.notes,
         },
-      }),
-    ]);
+      });
+    });
 
     await recordAuditLog({
       schoolId,

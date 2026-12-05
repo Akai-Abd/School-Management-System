@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { apiFetch } from '../../api/client';
+import { ApiClientError, apiFetch } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { EmptyState, ErrorState } from '../../components/States';
 
@@ -184,7 +184,25 @@ export function DashboardPage() {
       </section>
 
       {!isPortalRole && summaryQuery.isError && (
-        <ErrorState message="Could not load dashboard." onRetry={() => void summaryQuery.refetch()} />
+        <div className="d-flex flex-column gap-2">
+          <ErrorState
+            message={
+              summaryQuery.error instanceof ApiClientError
+                ? summaryQuery.error.message
+                : 'Could not load dashboard.'
+            }
+            onRetry={() => void summaryQuery.refetch()}
+          />
+          {summaryQuery.error instanceof ApiClientError &&
+            summaryQuery.error.status === 403 &&
+            hasPermission('schools.view') && (
+              <div>
+                <Link to="/settings?tab=billing" className="btn btn-sm btn-primary">
+                  Manage Subscription &amp; Billing
+                </Link>
+              </div>
+            )}
+        </div>
       )}
 
       {isPortalRole && portalQuery.isError && (

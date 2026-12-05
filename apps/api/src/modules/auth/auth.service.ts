@@ -222,7 +222,19 @@ export async function loginWithPassword(
   return issueUserSession(user.id, activeSchoolId, 'auth.login', meta, input.rememberMe);
 }
 
-/** Demo passwordless role login; gated by ENABLE_DEMO_QUICK_SIGNIN. */
+const DEMO_ROLE_EMAILS: Record<DemoQuickSigninRole, string> = {
+  super_admin: 'superadmin@school.local',
+  school_admin: 'admin@school.local',
+  teacher: 'teacher@school.local',
+  parent: 'parent@school.local',
+  student: 'student@school.local',
+  accountant: 'accountant@school.local',
+  librarian: 'librarian@school.local',
+  driver: 'driver@school.local',
+  hostel_warden: 'warden@school.local',
+};
+
+/** Demo passwordless role login; gated by ENABLE_DEMO_QUICK_SIGNIN and scoped to seeded demo accounts. */
 export async function quickSigninAsDemoRole(
   roleKey: DemoQuickSigninRole,
   meta: LoginMeta,
@@ -231,10 +243,12 @@ export async function quickSigninAsDemoRole(
     throw Errors.notFound('Quick sign-in is disabled');
   }
 
+  const demoEmail = DEMO_ROLE_EMAILS[roleKey];
   const user = await prisma.user.findFirst({
     where: roleKey === 'super_admin'
-      ? { isPlatformAdmin: true, isActive: true, deletedAt: null }
+      ? { email: demoEmail, isPlatformAdmin: true, isActive: true, deletedAt: null }
       : {
+          email: demoEmail,
           isActive: true,
           deletedAt: null,
           memberships: {

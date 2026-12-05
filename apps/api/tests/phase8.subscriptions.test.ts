@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { prisma } from '../src/lib/prisma.js';
@@ -11,6 +11,7 @@ import { verifyRazorpaySignature } from '../src/modules/billing/billing.routes.j
 let dbReady = false;
 let planBasicId = '';
 let planProId = '';
+let planFreeId = '';
 let schoolId = '';
 let superAdminId = '';
 let schoolAdminId = '';
@@ -20,6 +21,8 @@ let schoolCookie = '';
 let schoolCsrf = '';
 const origMode = env.APP_MODE;
 const origWebhookSecret = env.RAZORPAY_WEBHOOK_SECRET;
+const origKeyId = env.RAZORPAY_KEY_ID;
+const origKeySecret = env.RAZORPAY_KEY_SECRET;
 
 function signWebhook(raw: string, secret: string): string {
   return crypto.createHmac('sha256', secret).update(Buffer.from(raw, 'utf8')).digest('hex');
@@ -35,7 +38,7 @@ describe('Phase 8 SaaS subscriptions, quotas, and Razorpay billing', () => {
       dbReady = true;
 
       const suffix = `${Date.now()}`;
-      const [planBasic, planPro, superUser, schoolAdmin, school] = await Promise.all([
+      const [planBasic, planPro, planFree, superUser, schoolAdmin, school] = await Promise.all([
         prisma.subscriptionPlan.create({
           data: {
             code: `BASIC_${suffix}`,
@@ -54,6 +57,16 @@ describe('Phase 8 SaaS subscriptions, quotas, and Razorpay billing', () => {
             maxStaff: 10,
             enabledModulesJson: ['students', 'staff', 'fees'],
             priceMonthlyInr: 2999,
+          },
+        }),
+        prisma.subscriptionPlan.create({
+          data: {
+            code: `FREE_${suffix}`,
+            name: 'Free Plan',
+            maxStudents: 1,
+            maxStaff: 1,
+            enabledModulesJson: ['students', 'staff'],
+            priceMonthlyInr: 0,
           },
         }),
         prisma.user.create({
@@ -79,9 +92,14 @@ describe('Phase 8 SaaS subscriptions, quotas, and Razorpay billing', () => {
 
       planBasicId = planBasic.id;
       planProId = planPro.id;
+      planFreeId = planFree.id;
       superAdminId = superUser.id;
       schoolAdminId = schoolAdmin.id;
       schoolId = school.id;
+
+      await prisma.documentSequence.create({
+        data: { schoolId, docType: 'employee', scopeKey: 'default', prefix: 'EMP-', nextNumber: 1 },
+      });
 
       await prisma.schoolSubscription.create({
         data: { schoolId, planId: planBasicId, status: 'active' },
@@ -131,21 +149,27 @@ describe('Phase 8 SaaS subscriptions, quotas, and Razorpay billing', () => {
   afterAll(async () => {
     env.APP_MODE = origMode;
     env.RAZORPAY_WEBHOOK_SECRET = origWebhookSecret;
+    env.RAZORPAY_KEY_ID = origKeyId;
+    env.RAZORPAY_KEY_SECRET = origKeySecret;
+    vi.unstubAllGlobals();
 
     if (dbReady) {
       await prisma.billingWebhookEvent.deleteMany({ where: { schoolId } });
       await prisma.platformAuditLog.deleteMany({ where: { schoolId } });
+      await prisma.auditLog.deleteMany({ where: { schoolId } });
       await prisma.session.deleteMany({ where: { userId: { in: [superAdminId, schoolAdminId].filter(Boolean) } } });
       await prisma.userRole.deleteMany({ where: { schoolId } });
       await prisma.role.deleteMany({ where: { schoolId } });
       await prisma.schoolMembership.deleteMany({ where: { schoolId } });
       await prisma.schoolModule.deleteMany({ where: { schoolId } });
+      await prisma.staffEmploymentHistory.deleteMany({ where: { schoolId } });
       await prisma.student.deleteMany({ where: { schoolId } });
       await prisma.staff.deleteMany({ where: { schoolId } });
+      await prisma.documentSequence.deleteMany({ where: { schoolId } });
       await prisma.schoolSubscription.deleteMany({ where: { schoolId } });
       await prisma.school.deleteMany({ where: { id: schoolId } });
       await prisma.user.deleteMany({ where: { id: { in: [superAdminId, schoolAdminId].filter(Boolean) } } });
-      await prisma.subscriptionPlan.deleteMany({ where: { id: { in: [planBasicId, planProId].filter(Boolean) } } });
+      await prisma.subscriptionPlan.deleteMany({ where: { id: { in: [planBasicId, planProId, planFreeId].filter(Boolean) } } });
       await prisma.$disconnect();
     }
   });
@@ -271,5 +295,173 @@ describe('Phase 8 SaaS subscriptions, quotas, and Razorpay billing', () => {
       .get('/api/v1/settings')
       .set('Cookie', schoolCookie);
     expect(restoredSettings.status).toBe(200);
+  });
+
+  it('should handle concurrent duplicate webhooks, failure/cancel webhooks, free-plan downgrade, and route-level quotas', async () => {
+    if (!dbReady) return;
+    const app = createApp();
+
+    // 1. Concurrent duplicate webhook delivery returns 200 without P2002 failure
+    const dupPayload = JSON.stringify({
+      event: 'subscription.charged',
+      created_at: 1796500100,
+      payload: {
+        subscription: {
+          entity: {
+            id: `sub_rzp_${schoolId.slice(0, 8)}`,
+            current_end: Math.floor(Date.now() / 1000) + 86400 * 30,
+            notes: { schoolId, planId: planProId },
+          },
+        },
+      },
+    });
+    const dupSig = signWebhook(dupPayload, env.RAZORPAY_WEBHOOK_SECRET!);
+    const [r1, r2] = await Promise.all([
+      request(app)
+        .post('/api/v1/billing/webhook')
+        .set('Content-Type', 'application/json')
+        .set('x-razorpay-signature', dupSig)
+        .set('x-razorpay-event-id', `evt_concurrent_${schoolId}`)
+        .send(dupPayload),
+      request(app)
+        .post('/api/v1/billing/webhook')
+        .set('Content-Type', 'application/json')
+        .set('x-razorpay-signature', dupSig)
+        .set('x-razorpay-event-id', `evt_concurrent_${schoolId}`)
+        .send(dupPayload),
+    ]);
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect([r1.body.duplicate, r2.body.duplicate]).toContain(true);
+
+    // 2. payment.failed marks subscription past_due; subscription.cancelled marks cancelled
+    const failPayload = JSON.stringify({
+      event: 'payment.failed',
+      created_at: 1796500200,
+      payload: { payment: { entity: { id: 'pay_fail_1', notes: { schoolId } } } },
+    });
+    const failRes = await request(app)
+      .post('/api/v1/billing/webhook')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', signWebhook(failPayload, env.RAZORPAY_WEBHOOK_SECRET!))
+      .set('x-razorpay-event-id', `evt_fail_${schoolId}`)
+      .send(failPayload);
+    expect(failRes.status).toBe(200);
+    const afterFail = await prisma.schoolSubscription.findUnique({ where: { schoolId } });
+    expect(afterFail?.status).toBe('past_due');
+
+    const cancelPayload = JSON.stringify({
+      event: 'subscription.cancelled',
+      created_at: 1796500300,
+      payload: { subscription: { entity: { id: `sub_rzp_${schoolId.slice(0, 8)}`, notes: { schoolId } } } },
+    });
+    const cancelRes = await request(app)
+      .post('/api/v1/billing/webhook')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', signWebhook(cancelPayload, env.RAZORPAY_WEBHOOK_SECRET!))
+      .set('x-razorpay-event-id', `evt_cancel_${schoolId}`)
+      .send(cancelPayload);
+    expect(cancelRes.status).toBe(200);
+    const afterCancel = await prisma.schoolSubscription.findUnique({ where: { schoolId } });
+    expect(afterCancel?.status).toBe('cancelled');
+
+    // 3. Suspended school is NOT reactivated by subscription.charged webhook
+    await prisma.school.update({ where: { id: schoolId }, data: { status: 'suspended' } });
+    const suspPayload = JSON.stringify({
+      event: 'subscription.charged',
+      created_at: 1796500400,
+      payload: {
+        subscription: {
+          entity: {
+            id: `sub_rzp_${schoolId.slice(0, 8)}`,
+            current_end: Math.floor(Date.now() / 1000) + 86400 * 30,
+            notes: { schoolId, planId: planProId },
+          },
+        },
+      },
+    });
+    const suspRes = await request(app)
+      .post('/api/v1/billing/webhook')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', signWebhook(suspPayload, env.RAZORPAY_WEBHOOK_SECRET!))
+      .set('x-razorpay-event-id', `evt_susp_${schoolId}`)
+      .send(suspPayload);
+    expect(suspRes.status).toBe(200);
+    const stillSuspended = await prisma.school.findUnique({ where: { id: schoolId }, select: { status: true } });
+    expect(stillSuspended?.status).toBe('suspended');
+    await prisma.school.update({ where: { id: schoolId }, data: { status: 'active' } });
+
+    // 4. Paid checkout calls Razorpay; free-plan checkout cancels old Razorpay sub and clears razorpaySubscriptionId
+    env.RAZORPAY_KEY_ID = 'rzp_test_key';
+    env.RAZORPAY_KEY_SECRET = 'rzp_test_secret';
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'plan_rzp_mock_1' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'sub_rzp_mock_new', short_url: 'https://rzp.io/i/mock' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: `sub_rzp_${schoolId.slice(0, 8)}`, status: 'cancelled' }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const paidCheckout = await request(app)
+      .post('/api/v1/billing/checkout')
+      .set('Cookie', schoolCookie)
+      .set('X-CSRF-Token', schoolCsrf)
+      .send({ planId: planProId });
+    expect(paidCheckout.status).toBe(200);
+    expect(paidCheckout.body.checkoutUrl).toBe('https://rzp.io/i/mock');
+
+    const freeCheckout = await request(app)
+      .post('/api/v1/billing/checkout')
+      .set('Cookie', schoolCookie)
+      .set('X-CSRF-Token', schoolCsrf)
+      .send({ planId: planFreeId });
+    expect(freeCheckout.status).toBe(200);
+    expect(freeCheckout.body.activated).toBe(true);
+    expect(freeCheckout.body.subscription.razorpaySubscriptionId).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    vi.unstubAllGlobals();
+
+    // 5. Route-level quota enforcement: POST /api/v1/staff (limit 1) & PATCH /api/v1/students/:id/status reactivation
+    const staff1 = await request(app)
+      .post('/api/v1/staff')
+      .set('Cookie', schoolCookie)
+      .set('X-CSRF-Token', schoolCsrf)
+      .send({ fullName: 'Staff One', joiningDate: '2026-01-15', isTeacher: false });
+    expect(staff1.status).toBe(201);
+
+    const staff2 = await request(app)
+      .post('/api/v1/staff')
+      .set('Cookie', schoolCookie)
+      .set('X-CSRF-Token', schoolCsrf)
+      .send({ fullName: 'Staff Two', joiningDate: '2026-01-16', isTeacher: false });
+    expect(staff2.status).toBe(403);
+
+    const archivedStudent = await prisma.student.create({
+      data: {
+        schoolId,
+        admissionNumber: 'ADM-Q-ARCH',
+        firstName: 'Old',
+        lastName: 'Student',
+        dateOfBirth: new Date('2014-01-01'),
+        gender: 'male',
+        status: 'archived',
+      },
+    });
+    const reactivate = await request(app)
+      .patch(`/api/v1/students/${archivedStudent.id}/status`)
+      .set('Cookie', schoolCookie)
+      .set('X-CSRF-Token', schoolCsrf)
+      .send({ status: 'active' });
+    expect(reactivate.status).toBe(403);
   });
 });

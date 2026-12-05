@@ -85,6 +85,7 @@ export function SettingsPage() {
   const settingsQuery = useQuery({
     queryKey: ['settings'],
     queryFn: () => apiFetch<SettingsResponse>('/api/v1/settings'),
+    enabled: tab !== 'billing',
   });
 
   const rolesQuery = useQuery({
@@ -168,23 +169,24 @@ export function SettingsPage() {
     onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Failed to invite user'),
   });
 
-  if (tab !== 'billing' && settingsQuery.isLoading) return <LoadingState label="Loading school settings..." />;
-  if (tab !== 'billing' && (settingsQuery.isError || !settingsQuery.data)) {
-    return <ErrorState message="Could not load school settings." onRetry={() => void settingsQuery.refetch()} />;
-  }
-
   const school = settingsQuery.data?.school;
   const settings = settingsQuery.data?.settings;
   const modules = settingsQuery.data?.modules ?? [];
   const sequences = settingsQuery.data?.sequences ?? [];
+  const settingsBlockedBySub =
+    settingsQuery.isError &&
+    settingsQuery.error instanceof ApiClientError &&
+    settingsQuery.error.status === 403;
 
   return (
     <div>
       <div className="d-flex justify-content-between align-items-center mb-3">
         <h1 className="h3 mb-0">School Settings & Administration</h1>
-        <a href="/api/v1/settings/export.json" className="btn btn-sm btn-outline-secondary">
-          Export Full School Package
-        </a>
+        {school && (
+          <a href="/api/v1/settings/export.json" className="btn btn-sm btn-outline-secondary">
+            Export Full School Package
+          </a>
+        )}
       </div>
 
       {notice && (
@@ -217,6 +219,28 @@ export function SettingsPage() {
           </li>
         ))}
       </ul>
+
+      {tab !== 'billing' && settingsQuery.isLoading && <LoadingState label="Loading school settings..." />}
+
+      {tab !== 'billing' && !settingsQuery.isLoading && (settingsQuery.isError || !settingsQuery.data) && (
+        <div className="d-flex flex-column gap-3">
+          <ErrorState
+            message={
+              settingsQuery.error instanceof ApiClientError
+                ? settingsQuery.error.message
+                : 'Could not load school settings.'
+            }
+            onRetry={() => void settingsQuery.refetch()}
+          />
+          {settingsBlockedBySub && (
+            <div>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setTab('billing')}>
+                Open Subscription &amp; Billing
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {tab === 'general' && school && settings && (
         <form

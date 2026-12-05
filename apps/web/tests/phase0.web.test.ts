@@ -48,6 +48,7 @@ describe('Navigation and post-login routing', () => {
   it('should resolve page titles even when a route is hidden from the sidebar', () => {
     expect(resolvePageTitle(resolveNavKey('/', ''))).toBe('Dashboard');
     expect(resolvePageTitle(resolveNavKey('/settings', ''))).toBe('School Settings');
+    expect(resolvePageTitle(resolveNavKey('/settings', '?tab=billing'))).toBe('Subscription');
     expect(resolvePageTitle(resolveNavKey('/settings', '?tab=audit'))).toBe('Audit Logs');
     expect(resolvePageTitle(resolveNavKey('/platform', ''))).toBe('Schools');
     expect(resolvePageTitle(resolveNavKey('/unknown-path', ''))).toBe('Page');

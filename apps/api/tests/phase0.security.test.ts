@@ -2,10 +2,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { loadEnv } from '../src/config/env.js';
-import { forTenant } from '../src/lib/prisma.js';
+import { forTenant, prisma } from '../src/lib/prisma.js';
 import { detectAllowedMime, LocalStorageAdapter } from '../src/lib/storage.js';
 import { requireCsrf, requirePermission, requirePlatformAdmin, requireSchoolContext } from '../src/middleware/auth.js';
 
@@ -155,6 +155,19 @@ describe('Phase 0 foundation security & configuration', () => {
       const enabledCfg = await request(app).get('/api/v1/auth/demo-config');
       expect(enabledCfg.status).toBe(200);
       expect(enabledCfg.body.quickSigninEnabled).toBe(true);
+
+      const findSpy = vi.spyOn(prisma.user, 'findFirst').mockResolvedValue(null);
+      try {
+        const missingDemo = await request(app).post('/api/v1/auth/quick-signin').send({ role: 'super_admin' });
+        expect(missingDemo.status).toBe(404);
+        expect(findSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({ email: 'superadmin@school.local' }),
+          }),
+        );
+      } finally {
+        findSpy.mockRestore();
+      }
 
       env.ENABLE_DEMO_QUICK_SIGNIN = false;
       const cfg = await request(app).get('/api/v1/auth/demo-config');

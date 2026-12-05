@@ -54,6 +54,7 @@ const NAV_GROUPS: NavGroup[] = [
     section: 'Configuration',
     items: [
       { label: 'School Settings', to: '/settings', icon: 'bi-gear', permission: 'schools.view' },
+      { label: 'Subscription', to: '/settings?tab=billing', icon: 'bi-credit-card', permission: 'schools.view' },
       { label: 'Website Manager', to: '/website', icon: 'bi-globe', permission: 'website.view', moduleKey: 'website' },
       { label: 'Notifications', to: '/notifications', icon: 'bi-bell', moduleKey: 'communications' },
     ],
@@ -69,12 +70,12 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const SYSTEM_SETTINGS_TABS = new Set(['users', 'roles', 'audit']);
+const SETTINGS_TAB_LINKS = new Set(['users', 'roles', 'audit', 'billing']);
 const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 export function resolveNavKey(pathname: string, search: string): string {
   const searchTab = new URLSearchParams(search).get('tab');
-  return pathname === '/settings' && searchTab && SYSTEM_SETTINGS_TABS.has(searchTab)
+  return pathname === '/settings' && searchTab && SETTINGS_TAB_LINKS.has(searchTab)
     ? `/settings?tab=${searchTab}`
     : pathname;
 }

@@ -48,6 +48,12 @@ export async function assertSchoolQuota(
 ): Promise<void> {
   if (env.APP_MODE !== 'saas' || addingCount <= 0) return;
 
+  // Serialize concurrent admissions/staff creations per school against the subscription row.
+  const locked = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM school_subscriptions WHERE school_id = ${schoolId}::uuid FOR UPDATE
+  `;
+  if (locked.length === 0) return;
+
   const sub = await tx.schoolSubscription.findUnique({
     where: { schoolId },
     include: { plan: true },

@@ -180,19 +180,22 @@ export function PlatformPage() {
             className="card border-0 shadow-sm p-3"
             onSubmit={(e) => {
               e.preventDefault();
-              const fd = new FormData(e.currentTarget);
+              const form = e.currentTarget;
+              const fd = new FormData(form);
               const rawPlanId = String(fd.get('planId') ?? '');
               const rawTrial = String(fd.get('trialDays') ?? '').trim();
-              onboardSchool.mutate({
-                name: String(fd.get('name') ?? ''),
-                slug: String(fd.get('slug') ?? ''),
-                adminName: String(fd.get('adminName') ?? ''),
-                adminEmail: String(fd.get('adminEmail') ?? ''),
-                adminPassword: String(fd.get('adminPassword') ?? ''),
-                ...(rawPlanId ? { planId: rawPlanId } : {}),
-                ...(rawTrial ? { trialDays: Number(rawTrial) } : {}),
-              });
-              e.currentTarget.reset();
+              onboardSchool.mutate(
+                {
+                  name: String(fd.get('name') ?? ''),
+                  slug: String(fd.get('slug') ?? ''),
+                  adminName: String(fd.get('adminName') ?? ''),
+                  adminEmail: String(fd.get('adminEmail') ?? ''),
+                  adminPassword: String(fd.get('adminPassword') ?? ''),
+                  ...(rawPlanId ? { planId: rawPlanId } : {}),
+                  ...(rawTrial ? { trialDays: Number(rawTrial) } : {}),
+                },
+                { onSuccess: () => form.reset() },
+              );
             }}
           >
             <h2 className="h6 mb-2">Onboard New School</h2>
@@ -370,18 +373,21 @@ export function PlatformPage() {
             className="card border-0 shadow-sm p-3"
             onSubmit={(e) => {
               e.preventDefault();
-              const fd = new FormData(e.currentTarget);
+              const form = e.currentTarget;
+              const fd = new FormData(form);
               const rawRzp = String(fd.get('razorpayPlanId') ?? '').trim();
-              createPlan.mutate({
-                code: String(fd.get('code') ?? ''),
-                name: String(fd.get('name') ?? ''),
-                priceMonthlyInr: Number(fd.get('priceMonthlyInr') ?? 0),
-                maxStudents: Number(fd.get('maxStudents') ?? 1000),
-                maxStaff: Number(fd.get('maxStaff') ?? 200),
-                enabledModules: selectedModules,
-                ...(rawRzp ? { razorpayPlanId: rawRzp } : {}),
-              });
-              e.currentTarget.reset();
+              createPlan.mutate(
+                {
+                  code: String(fd.get('code') ?? ''),
+                  name: String(fd.get('name') ?? ''),
+                  priceMonthlyInr: Number(fd.get('priceMonthlyInr') ?? 0),
+                  maxStudents: Number(fd.get('maxStudents') ?? 1000),
+                  maxStaff: Number(fd.get('maxStaff') ?? 200),
+                  enabledModules: selectedModules,
+                  ...(rawRzp ? { razorpayPlanId: rawRzp } : {}),
+                },
+                { onSuccess: () => form.reset() },
+              );
             }}
           >
             <h2 className="h6 mb-2">Create Subscription Plan</h2>

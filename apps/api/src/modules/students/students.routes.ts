@@ -263,7 +263,12 @@ studentsRouter.patch('/:id/status', requireCsrf, requirePermission('students.upd
     const student = await req.tenantPrisma!.student.findFirst({ where: { id: studentId, deletedAt: null } });
     if (!student) throw Errors.notFound('Student not found');
 
-    await prisma.student.update({ where: { id: student.id }, data: { status: req.body.status } });
+    await prisma.$transaction(async (tx) => {
+      if (student.status !== 'active' && req.body.status === 'active') {
+        await assertSchoolQuota(tx, schoolId, 'students', 1);
+      }
+      await tx.student.update({ where: { id: student.id }, data: { status: req.body.status } });
+    });
 
     await recordAuditLog({
       schoolId,

@@ -1,12 +1,15 @@
 import crypto from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import { z } from 'zod';
 import { billingCheckoutSchema } from '@school-erp/contracts';
 import { env } from '../../config/env.js';
-import { Errors } from '../../lib/errors.js';
+import { AppError, Errors } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
 import { syncSchoolModulesForPlan } from '../../lib/subscription.js';
 import { requireAuth, requireCsrf, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
+
+const uuidSchema = z.string().uuid();
 
 export function verifyRazorpaySignature(rawBody: Buffer, signature: string | undefined, secret: string): boolean {
   if (!signature || !secret) return false;
@@ -33,6 +36,20 @@ async function razorpayPost<T>(path: string, body: Record<string, unknown>): Pro
   return data;
 }
 
+async function cancelRazorpaySubscription(subscriptionId: string): Promise<void> {
+  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return;
+  try {
+    await razorpayPost(`/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, {
+      cancel_at_cycle_end: 0,
+    });
+  } catch (err) {
+    if (err instanceof AppError && err.statusCode === 400 && /cancel|complet|halt/i.test(err.message)) {
+      return;
+    }
+    throw err;
+  }
+}
+
 /** Raw-body Razorpay webhook handler; mounted before express.json() in app.ts. */
 export async function handleRazorpayWebhook(req: Request, res: Response, next: NextFunction) {
   try {
@@ -51,7 +68,7 @@ export async function handleRazorpayWebhook(req: Request, res: Response, next: N
       throw Errors.unauthorized('Invalid Razorpay webhook signature');
     }
 
-    const payload = JSON.parse(req.body.toString('utf8')) as {
+    let payload: {
       event?: string;
       created_at?: number;
       payload?: {
@@ -70,6 +87,11 @@ export async function handleRazorpayWebhook(req: Request, res: Response, next: N
         };
       };
     };
+    try {
+      payload = JSON.parse(req.body.toString('utf8')) as typeof payload;
+    } catch {
+      throw Errors.badRequest('Invalid JSON webhook payload');
+    }
 
     const eventType = payload.event ?? 'unknown';
     const subEntity = payload.payload?.subscription?.entity;
@@ -79,10 +101,10 @@ export async function handleRazorpayWebhook(req: Request, res: Response, next: N
       req.header('x-razorpay-event-id') || `${eventType}:${entityId}:${payload.created_at ?? ''}`;
 
     const result = await prisma.$transaction(async (tx) => {
-      const existing = await tx.billingWebhookEvent.findUnique({ where: { providerEventId } });
-      if (existing) return { received: true, duplicate: true };
+      const rawNoteSchoolId = subEntity?.notes?.schoolId ?? payEntity?.notes?.schoolId;
+      const parsedNoteSchoolId = uuidSchema.safeParse(rawNoteSchoolId);
+      let schoolId = parsedNoteSchoolId.success ? parsedNoteSchoolId.data : undefined;
 
-      let schoolId = subEntity?.notes?.schoolId ?? payEntity?.notes?.schoolId;
       if (!schoolId && subEntity?.id) {
         const matched = await tx.schoolSubscription.findUnique({
           where: { razorpaySubscriptionId: subEntity.id },
@@ -91,15 +113,30 @@ export async function handleRazorpayWebhook(req: Request, res: Response, next: N
         schoolId = matched?.schoolId;
       }
 
-      await tx.billingWebhookEvent.create({
-        data: { providerEventId, eventType, schoolId: schoolId ?? null },
-      });
+      const inserted = await tx.$queryRaw<Array<{ id: string }>>`
+        INSERT INTO billing_webhook_events (id, provider_event_id, event_type, school_id)
+        VALUES (${crypto.randomUUID()}::uuid, ${providerEventId}, ${eventType}, ${schoolId ?? null}::uuid)
+        ON CONFLICT (provider_event_id) DO NOTHING
+        RETURNING id
+      `;
+      if (inserted.length === 0) return { received: true, duplicate: true };
 
       if (!schoolId) return { received: true, ignored: true };
 
+      const school = await tx.school.findFirst({
+        where: { id: schoolId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!school) return { received: true, ignored: true };
+
+      const existingSub = await tx.schoolSubscription.findUnique({
+        where: { schoolId },
+        include: { plan: { select: { priceMonthlyInr: true } } },
+      });
+
       if (eventType === 'subscription.charged' || eventType === 'subscription.activated') {
-        const existingSub = await tx.schoolSubscription.findUnique({ where: { schoolId } });
-        const targetPlanId = subEntity?.notes?.planId ?? existingSub?.planId;
+        const notePlanId = uuidSchema.safeParse(subEntity?.notes?.planId);
+        const targetPlanId = (notePlanId.success ? notePlanId.data : undefined) ?? existingSub?.planId;
         if (targetPlanId) {
           const plan = await tx.subscriptionPlan.findUnique({ where: { id: targetPlanId } });
           if (plan) {
@@ -122,20 +159,24 @@ export async function handleRazorpayWebhook(req: Request, res: Response, next: N
                 razorpaySubscriptionId: subEntity?.id ?? null,
               },
             });
-            await tx.school.update({ where: { id: schoolId }, data: { status: 'active' } });
             await syncSchoolModulesForPlan(tx, schoolId, plan.enabledModulesJson);
           }
         }
-      } else if (eventType === 'subscription.halted' || eventType === 'payment.failed') {
-        await tx.schoolSubscription.updateMany({
-          where: { schoolId },
-          data: { status: 'past_due' },
-        });
-      } else if (eventType === 'subscription.cancelled') {
-        await tx.schoolSubscription.updateMany({
-          where: { schoolId },
-          data: { status: 'cancelled' },
-        });
+      } else if (
+        eventType === 'subscription.halted' ||
+        eventType === 'payment.failed' ||
+        eventType === 'subscription.cancelled'
+      ) {
+        const isStaleSub = Boolean(
+          subEntity?.id && existingSub?.razorpaySubscriptionId && existingSub.razorpaySubscriptionId !== subEntity.id,
+        );
+        const isFreePlan = Boolean(existingSub && Number(existingSub.plan.priceMonthlyInr) <= 0);
+        if (!isStaleSub && !isFreePlan) {
+          await tx.schoolSubscription.updateMany({
+            where: { schoolId },
+            data: { status: eventType === 'subscription.cancelled' ? 'cancelled' : 'past_due' },
+          });
+        }
       }
 
       return { received: true };
@@ -183,11 +224,19 @@ billingRouter.post('/checkout', requireCsrf, requirePermission('schools.manage')
 
     const amountPaise = Math.round(Number(plan.priceMonthlyInr) * 100);
     if (amountPaise <= 0) {
+      const existingSub = await prisma.schoolSubscription.findUnique({
+        where: { schoolId },
+        select: { razorpaySubscriptionId: true },
+      });
+      if (existingSub?.razorpaySubscriptionId) {
+        await cancelRazorpaySubscription(existingSub.razorpaySubscriptionId);
+      }
+
       const activated = await prisma.$transaction(async (tx) => {
         const sub = await tx.schoolSubscription.upsert({
           where: { schoolId },
-          update: { planId: plan.id, status: 'active', endsAt: null },
-          create: { schoolId, planId: plan.id, status: 'active', endsAt: null },
+          update: { planId: plan.id, status: 'active', endsAt: null, razorpaySubscriptionId: null },
+          create: { schoolId, planId: plan.id, status: 'active', endsAt: null, razorpaySubscriptionId: null },
         });
         await syncSchoolModulesForPlan(tx, schoolId, plan.enabledModulesJson);
         return sub;
