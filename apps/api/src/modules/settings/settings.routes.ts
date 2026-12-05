@@ -6,6 +6,7 @@ import {
   updateSchoolSettingsSchema,
   verifyLicenseSchema,
 } from '@school-erp/contracts';
+import { env } from '../../config/env.js';
 import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
 import { verifyOfflineLicense } from '../../lib/license.js';
@@ -106,6 +107,19 @@ settingsRouter.put('/modules', requireCsrf, requirePermission('schools.manage'),
   try {
     const schoolId = req.auth!.activeSchoolId!;
     const { modules } = req.body;
+
+    if (env.APP_MODE === 'saas') {
+      const sub = await prisma.schoolSubscription.findUnique({ where: { schoolId }, include: { plan: true } });
+      if (sub) {
+        const allowed = new Set(Array.isArray(sub.plan.enabledModulesJson) ? (sub.plan.enabledModulesJson as string[]) : []);
+        const disallowed = modules
+          .filter((item: { moduleKey: string; isEnabled: boolean }) => item.isEnabled && !allowed.has(item.moduleKey))
+          .map((item: { moduleKey: string }) => item.moduleKey);
+        if (disallowed.length > 0) {
+          throw Errors.forbidden(`Modules not included in current subscription plan: ${disallowed.join(', ')}`);
+        }
+      }
+    }
 
     await prisma.$transaction(
       modules.map((item: { moduleKey: string; isEnabled: boolean }) =>

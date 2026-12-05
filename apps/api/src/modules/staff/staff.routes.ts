@@ -10,6 +10,7 @@ import {
 import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
 import { nextDocumentNumber, prisma } from '../../lib/prisma.js';
+import { assertSchoolQuota } from '../../lib/subscription.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody, validateQuery } from '../../middleware/validate.js';
 
@@ -112,6 +113,7 @@ staffRouter.post('/', requireCsrf, requirePermission('staff.create'), validateBo
     const joiningDate = new Date(req.body.joiningDate);
 
     const created = await prisma.$transaction(async (tx) => {
+      await assertSchoolQuota(tx, schoolId, 'staff', 1);
       const employeeCode = await nextDocumentNumber(tx, schoolId, 'employee');
       const staff = await tx.staff.create({
         data: {

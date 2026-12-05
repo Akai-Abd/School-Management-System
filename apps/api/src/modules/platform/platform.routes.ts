@@ -7,10 +7,12 @@ import {
   onboardSchoolSchema,
   SYSTEM_ROLE_KEYS,
   updateSchoolStatusSchema,
+  updateSchoolSubscriptionSchema,
 } from '@school-erp/contracts';
 import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
+import { syncSchoolModulesForPlan } from '../../lib/subscription.js';
 import { requireAuth, requireCsrf, requirePlatformAdmin } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
 
@@ -36,6 +38,7 @@ platformRouter.post('/plans', requireCsrf, validateBody(createPlanSchema), async
         maxStaff: req.body.maxStaff,
         enabledModulesJson: req.body.enabledModules,
         priceMonthlyInr: req.body.priceMonthlyInr,
+        razorpayPlanId: req.body.razorpayPlanId ?? null,
       },
     });
     res.status(201).json(created);
@@ -46,7 +49,7 @@ platformRouter.post('/plans', requireCsrf, validateBody(createPlanSchema), async
 
 platformRouter.get('/schools', async (_req, res, next) => {
   try {
-    const [schools, activeGrants] = await Promise.all([
+    const [schools, activeGrants, studentCounts, staffCounts] = await Promise.all([
       prisma.school.findMany({
         where: { deletedAt: null },
         include: {
@@ -59,8 +62,29 @@ platformRouter.get('/schools', async (_req, res, next) => {
         where: { revokedAt: null, expiresAt: { gt: new Date() } },
         orderBy: { createdAt: 'desc' },
       }),
+      prisma.student.groupBy({
+        by: ['schoolId'],
+        where: { deletedAt: null, status: 'active' },
+        _count: { _all: true },
+      }),
+      prisma.staff.groupBy({
+        by: ['schoolId'],
+        where: { deletedAt: null, status: 'active' },
+        _count: { _all: true },
+      }),
     ]);
-    res.json({ items: schools, activeGrants });
+
+    const studentsBySchool = new Map(studentCounts.map((r) => [r.schoolId, r._count._all]));
+    const staffBySchool = new Map(staffCounts.map((r) => [r.schoolId, r._count._all]));
+    const items = schools.map((s) => ({
+      ...s,
+      usage: {
+        students: studentsBySchool.get(s.id) ?? 0,
+        staff: staffBySchool.get(s.id) ?? 0,
+      },
+    }));
+
+    res.json({ items, activeGrants });
   } catch (err) {
     next(err);
   }
@@ -68,7 +92,7 @@ platformRouter.get('/schools', async (_req, res, next) => {
 
 platformRouter.post('/schools', requireCsrf, validateBody(onboardSchoolSchema), async (req, res, next) => {
   try {
-    const { name, slug, adminEmail, adminName, adminPassword, planId } = req.body;
+    const { name, slug, adminEmail, adminName, adminPassword, planId, trialDays } = req.body;
     const passwordHash = await argon2.hash(adminPassword, { type: argon2.argon2id });
     const allPermissions = await prisma.permission.findMany();
 
@@ -84,17 +108,17 @@ platformRouter.post('/schools', requireCsrf, validateBody(onboardSchoolSchema), 
     const school = await prisma.$transaction(async (tx) => {
       const createdSchool = await tx.school.create({ data: { name, slug } });
       await tx.schoolSetting.create({ data: { schoolId: createdSchool.id } });
-      await tx.schoolModule.createMany({
-        data: CONFIGURABLE_MODULE_KEYS.map((moduleKey) => ({
-          schoolId: createdSchool.id,
-          moduleKey,
-          isEnabled: enabledModules.includes(moduleKey),
-        })),
-      });
+      await syncSchoolModulesForPlan(tx, createdSchool.id, enabledModules);
 
       if (plan) {
+        const isTrial = Boolean(trialDays && trialDays > 0);
         await tx.schoolSubscription.create({
-          data: { schoolId: createdSchool.id, planId: plan.id, status: 'active' },
+          data: {
+            schoolId: createdSchool.id,
+            planId: plan.id,
+            status: isTrial ? 'trial' : 'active',
+            endsAt: isTrial ? new Date(Date.now() + trialDays * 86_400_000) : null,
+          },
         });
       }
 
@@ -180,6 +204,44 @@ platformRouter.patch('/schools/:id/status', requireCsrf, validateBody(updateScho
       }),
     ]);
     res.json({ updated: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+platformRouter.patch('/schools/:id/subscription', requireCsrf, validateBody(updateSchoolSubscriptionSchema), async (req, res, next) => {
+  try {
+    const schoolId = req.params.id;
+    if (!schoolId) throw Errors.badRequest('School ID is required');
+
+    const [school, plan] = await Promise.all([
+      prisma.school.findFirst({ where: { id: schoolId, deletedAt: null } }),
+      prisma.subscriptionPlan.findUnique({ where: { id: req.body.planId } }),
+    ]);
+    if (!school) throw Errors.notFound('School not found');
+    if (!plan) throw Errors.badRequest('Subscription plan not found');
+
+    const endsAt = req.body.endsAt ? new Date(req.body.endsAt) : null;
+    const updated = await prisma.$transaction(async (tx) => {
+      const sub = await tx.schoolSubscription.upsert({
+        where: { schoolId },
+        update: { planId: plan.id, status: req.body.status, endsAt },
+        create: { schoolId, planId: plan.id, status: req.body.status, endsAt },
+        include: { plan: true },
+      });
+      await syncSchoolModulesForPlan(tx, schoolId, plan.enabledModulesJson);
+      await tx.platformAuditLog.create({
+        data: {
+          actorUserId: req.auth!.userId,
+          schoolId,
+          action: 'platform.school_subscription_updated',
+          metadata: { planId: plan.id, planCode: plan.code, status: req.body.status, endsAt },
+        },
+      });
+      return sub;
+    });
+
+    res.json(updated);
   } catch (err) {
     next(err);
   }

@@ -8,6 +8,7 @@ export const createPlanSchema = z.object({
   maxStaff: z.coerce.number().int().positive().default(200),
   enabledModules: z.array(z.enum(CONFIGURABLE_MODULE_KEYS)).min(1),
   priceMonthlyInr: z.coerce.number().nonnegative().default(0),
+  razorpayPlanId: z.string().trim().min(3).max(100).optional(),
 });
 
 export const onboardSchoolSchema = z.object({
@@ -17,10 +18,21 @@ export const onboardSchoolSchema = z.object({
   adminName: z.string().trim().min(2).max(120),
   adminPassword: z.string().min(10).max(128),
   planId: z.string().uuid().optional(),
+  trialDays: z.coerce.number().int().min(0).max(365).optional(),
 });
 
 export const updateSchoolStatusSchema = z.object({
   status: z.enum(['active', 'inactive', 'suspended']),
+});
+
+export const updateSchoolSubscriptionSchema = z.object({
+  planId: z.string().uuid(),
+  status: z.enum(['trial', 'active', 'past_due', 'cancelled']).default('active'),
+  endsAt: z.string().datetime().nullable().optional(),
+});
+
+export const billingCheckoutSchema = z.object({
+  planId: z.string().uuid(),
 });
 
 export const createSupportGrantSchema = z.object({

@@ -14,6 +14,7 @@ import { academicRouter } from './modules/academic/academic.routes.js';
 import { accountingRouter } from './modules/accounting/accounting.routes.js';
 import { attendanceRouter } from './modules/attendance/attendance.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { billingRouter, handleRazorpayWebhook } from './modules/billing/billing.routes.js';
 import { dashboardsRouter } from './modules/dashboards/dashboards.routes.js';
 import { examsRouter } from './modules/exams/exams.routes.js';
 import { feesRouter } from './modules/fees/fees.routes.js';
@@ -49,6 +50,8 @@ export function createApp() {
     }),
   );
   app.use(cookieParser());
+  // Raw body required before express.json() for Razorpay HMAC webhook signature verification.
+  app.post('/api/v1/billing/webhook', express.raw({ type: 'application/json', limit: '1mb' }), handleRazorpayWebhook);
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/healthz', (_req, res) => {
@@ -69,6 +72,7 @@ export function createApp() {
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDoc));
 
   app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1/billing', billingRouter);
   app.use('/api/v1/platform', platformRouter);
   app.use('/api/v1/files', filesRouter);
   app.use('/api/v1/settings', settingsRouter);

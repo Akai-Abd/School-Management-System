@@ -7,6 +7,7 @@ import {
 import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
 import { nextDocumentNumber, prisma } from '../../lib/prisma.js';
+import { assertSchoolQuota } from '../../lib/subscription.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody, validateQuery } from '../../middleware/validate.js';
 
@@ -160,6 +161,7 @@ studentsRouter.post('/', requireCsrf, requirePermission('students.create'), vali
     const subjectIds = [...new Set([...mandatoryIds, ...input.electiveSubjectIds])];
 
     const created = await prisma.$transaction(async (tx) => {
+      await assertSchoolQuota(tx, schoolId, 'students', 1);
       const admissionNumber = await nextDocumentNumber(tx, schoolId, 'admission');
       const student = await tx.student.create({
         data: {

@@ -3,6 +3,7 @@ import { importCsvRequestSchema } from '@school-erp/contracts';
 import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
 import { nextDocumentNumber, prisma } from '../../lib/prisma.js';
+import { assertSchoolQuota } from '../../lib/subscription.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
 
@@ -162,6 +163,7 @@ importsRouter.post('/commit', requireCsrf, requirePermission('imports.create'), 
 
     const batch = await prisma.$transaction(async (tx) => {
       if (entityType === 'students') {
+        await assertSchoolQuota(tx, schoolId, 'students', rows.length);
         for (const row of rows) {
           const admissionNumber = await nextDocumentNumber(tx, schoolId, 'admission');
           const student = await tx.student.create({
@@ -203,6 +205,7 @@ importsRouter.post('/commit', requireCsrf, requirePermission('imports.create'), 
           });
         }
       } else if (entityType === 'staff') {
+        await assertSchoolQuota(tx, schoolId, 'staff', rows.length);
         for (const row of rows) {
           const employeeCode = await nextDocumentNumber(tx, schoolId, 'employee');
           const joiningDate = new Date(row.joining_date!);

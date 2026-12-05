@@ -48,8 +48,28 @@ interface AuditResponse {
   total: number;
 }
 
-type TabKey = 'general' | 'modules' | 'sequences' | 'roles' | 'users' | 'audit';
-const VALID_TABS = new Set<TabKey>(['general', 'modules', 'sequences', 'roles', 'users', 'audit']);
+type TabKey = 'general' | 'modules' | 'sequences' | 'roles' | 'users' | 'audit' | 'billing';
+const VALID_TABS = new Set<TabKey>(['general', 'modules', 'sequences', 'roles', 'users', 'audit', 'billing']);
+
+interface BillingResponse {
+  appMode: 'saas' | 'standalone';
+  razorpayConfigured: boolean;
+  subscription: {
+    status: string;
+    endsAt: string | null;
+    plan: { id: string; code: string; name: string; maxStudents: number; maxStaff: number; priceMonthlyInr: string };
+  } | null;
+  usage: { students: number; staff: number };
+  plans: Array<{
+    id: string;
+    code: string;
+    name: string;
+    maxStudents: number;
+    maxStaff: number;
+    enabledModulesJson: string[];
+    priceMonthlyInr: string;
+  }>;
+}
 
 export function SettingsPage() {
   const { hasPermission } = useAuth();
@@ -83,6 +103,31 @@ export function SettingsPage() {
     queryKey: ['audit-logs'],
     queryFn: () => apiFetch<AuditResponse>('/api/v1/audit-logs?limit=25'),
     enabled: tab === 'audit' && hasPermission('audit_logs.view'),
+  });
+
+  const billingQuery = useQuery({
+    queryKey: ['billing', 'subscription'],
+    queryFn: () => apiFetch<BillingResponse>('/api/v1/billing/subscription'),
+    enabled: tab === 'billing',
+  });
+
+  const startCheckout = useMutation({
+    mutationFn: (planId: string) =>
+      apiFetch<{ activated?: boolean; checkoutUrl?: string }>('/api/v1/billing/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ planId }),
+      }),
+    onSuccess: async (res) => {
+      if (res.checkoutUrl) {
+        window.open(res.checkoutUrl, '_blank', 'noopener,noreferrer');
+        setNotice('Razorpay checkout opened. Access updates automatically once payment confirms.');
+      } else if (res.activated) {
+        setNotice('Free subscription plan activated.');
+        await queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] });
+        await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+      }
+    },
+    onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Checkout failed'),
   });
 
   const updateSettings = useMutation({
@@ -123,12 +168,15 @@ export function SettingsPage() {
     onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Failed to invite user'),
   });
 
-  if (settingsQuery.isLoading) return <LoadingState label="Loading school settings..." />;
-  if (settingsQuery.isError || !settingsQuery.data) {
+  if (tab !== 'billing' && settingsQuery.isLoading) return <LoadingState label="Loading school settings..." />;
+  if (tab !== 'billing' && (settingsQuery.isError || !settingsQuery.data)) {
     return <ErrorState message="Could not load school settings." onRetry={() => void settingsQuery.refetch()} />;
   }
 
-  const { school, settings, modules, sequences } = settingsQuery.data;
+  const school = settingsQuery.data?.school;
+  const settings = settingsQuery.data?.settings;
+  const modules = settingsQuery.data?.modules ?? [];
+  const sequences = settingsQuery.data?.sequences ?? [];
 
   return (
     <div>
@@ -155,6 +203,7 @@ export function SettingsPage() {
             ['roles', 'Roles'],
             ['users', 'Users & Invites'],
             ['audit', 'Audit Logs'],
+            ['billing', 'Subscription'],
           ] as Array<[TabKey, string]>
         ).map(([key, label]) => (
           <li className="nav-item" key={key}>
@@ -169,7 +218,7 @@ export function SettingsPage() {
         ))}
       </ul>
 
-      {tab === 'general' && (
+      {tab === 'general' && school && settings && (
         <form
           className="card border-0 shadow-sm p-4"
           onSubmit={(e) => {
@@ -400,6 +449,85 @@ export function SettingsPage() {
                 ))}
               </tbody>
             </table>
+          )}
+        </div>
+      )}
+
+      {tab === 'billing' && (
+        <div className="d-flex flex-column gap-3">
+          {billingQuery.isLoading ? (
+            <LoadingState label="Loading subscription details..." />
+          ) : billingQuery.isError || !billingQuery.data ? (
+            <ErrorState message="Could not load subscription details." onRetry={() => void billingQuery.refetch()} />
+          ) : (
+            <>
+              <div className="card border-0 shadow-sm p-4">
+                <h2 className="h6 mb-3">Current Subscription</h2>
+                <div className="row g-3 small">
+                  <div className="col-md-3">
+                    <div className="text-muted">Plan</div>
+                    <div className="fw-semibold">{billingQuery.data.subscription?.plan.name ?? 'Unassigned'}</div>
+                  </div>
+                  <div className="col-md-3">
+                    <div className="text-muted">Status</div>
+                    <div className="fw-semibold text-uppercase">{billingQuery.data.subscription?.status ?? 'none'}</div>
+                  </div>
+                  <div className="col-md-3">
+                    <div className="text-muted">Students Used</div>
+                    <div className="fw-semibold">
+                      {billingQuery.data.usage.students} / {billingQuery.data.subscription?.plan.maxStudents ?? '∞'}
+                    </div>
+                  </div>
+                  <div className="col-md-3">
+                    <div className="text-muted">Staff Used / Expiry</div>
+                    <div className="fw-semibold">
+                      {billingQuery.data.usage.staff} / {billingQuery.data.subscription?.plan.maxStaff ?? '∞'}
+                      {billingQuery.data.subscription?.endsAt
+                        ? ` · ${new Date(billingQuery.data.subscription.endsAt).toLocaleDateString()}`
+                        : ''}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {billingQuery.data.appMode === 'saas' && (
+                <div className="card border-0 shadow-sm p-4">
+                  <h2 className="h6 mb-3">Available Plans (INR / Month)</h2>
+                  {!billingQuery.data.razorpayConfigured && (
+                    <div className="alert alert-warning py-2 small">
+                      Paid plan checkout requires Razorpay keys on the server; contact your platform administrator or configure Razorpay keys.
+                    </div>
+                  )}
+                  <div className="row g-3">
+                    {billingQuery.data.plans.map((p) => {
+                      const isCurrent = billingQuery.data.subscription?.plan.id === p.id && billingQuery.data.subscription?.status === 'active';
+                      const isPaid = Number(p.priceMonthlyInr) > 0;
+                      return (
+                        <div className="col-md-4" key={p.id}>
+                          <div className="border rounded p-3 h-100 d-flex flex-column justify-content-between">
+                            <div>
+                              <div className="fw-semibold">{p.name}</div>
+                              <div className="h5 my-1">₹{p.priceMonthlyInr}<span className="small text-muted">/mo</span></div>
+                              <div className="small text-muted mb-2">
+                                Up to {p.maxStudents} students · {p.maxStaff} staff
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              disabled={isCurrent || startCheckout.isPending || (isPaid && !billingQuery.data.razorpayConfigured)}
+                              onClick={() => startCheckout.mutate(p.id)}
+                            >
+                              {isCurrent ? 'Current Active Plan' : isPaid ? 'Subscribe via Razorpay' : 'Activate Free Plan'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

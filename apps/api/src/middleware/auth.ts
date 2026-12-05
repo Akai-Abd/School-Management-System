@@ -4,6 +4,7 @@ import { CONFIGURABLE_MODULE_KEYS, type ConfigurableModuleKey } from '@school-er
 import { env } from '../config/env.js';
 import { Errors } from '../lib/errors.js';
 import { forTenant, prisma } from '../lib/prisma.js';
+import { getSubscriptionBlockReason } from '../lib/subscription.js';
 
 export function resolveEnabledModules(rows: Array<{ moduleKey: string; isEnabled: boolean }>): string[] {
   if (rows.length === 0) return [...CONFIGURABLE_MODULE_KEYS];
@@ -54,6 +55,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   const permissions = new Set<string>();
   const roles: string[] = [];
   const enabledModules = new Set<string>();
+  let subscriptionBlockedReason: string | undefined;
 
   if (session.activeSchoolId) {
     const membership = await prisma.schoolMembership.findUnique({
@@ -67,6 +69,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
         school: {
           include: {
             modules: true,
+            subscription: true,
           },
         },
         userRoles: {
@@ -92,6 +95,8 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       return next(Errors.forbidden('No active membership for selected school'));
     }
 
+    subscriptionBlockedReason = getSubscriptionBlockReason(membership.school.subscription);
+
     for (const modKey of resolveEnabledModules(membership.school.modules)) {
       enabledModules.add(modKey);
     }
@@ -116,6 +121,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     permissions,
     roles,
     enabledModules,
+    subscriptionBlockedReason,
   };
 
   next();
@@ -146,6 +152,10 @@ export function requireSchoolContext(req: Request, _res: Response, next: NextFun
   if (!req.auth) return next(Errors.unauthorized());
   if (!req.auth.activeSchoolId) {
     return next(Errors.forbidden('Active school context is required'));
+  }
+  // Allow billing routes even when expired/past_due so school_admin can renew via Razorpay.
+  if (req.auth.subscriptionBlockedReason && req.baseUrl !== '/api/v1/billing') {
+    return next(Errors.forbidden(req.auth.subscriptionBlockedReason));
   }
   req.tenantPrisma = forTenant(req.auth.activeSchoolId);
   next();
