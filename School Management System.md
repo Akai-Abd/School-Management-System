@@ -216,8 +216,8 @@ Items marked **(confirm)** are recommended defaults that must be ratified in §1
 - React 18 (`^18.3.1`)
 - Vite 7 (`^7.3.8`) + `@cloudflare/vite-plugin` (`cf`) for production Cloudflare Workers SPA + API/SSR proxy (`apps/web/cloudflare.config.ts`, `apps/web/src/worker.ts`)
 - TypeScript (`^5.7.3`)
-- Bootstrap 5 (`^5.3.3`) + `bootstrap-icons` (`^1.11.3`) with Akai grouped dark-sidebar navigation shell (`AppLayout`) and light/dark `ThemeToggle` (`data-bs-theme`, persisted under `akai-theme` in `localStorage`)
-- React Router (`^7.2.0`) with smart `/` root routing (unauthenticated visitors route to `/public`; authenticated users open the ERP Dashboard, with SaaS Superadmins routed post-login to `/platform`), permission-filtered dashboard cards, and `/login`, `/forgot-password`, `/reset-password`
+- Bootstrap 5 (`^5.3.3`) + `bootstrap-icons` (`^1.11.3`) with Akai grouped dark-sidebar navigation shell (`AppLayout` with isolated `Platform` navigation for SaaS Superadmins) and light/dark `ThemeToggle` (`data-bs-theme`, persisted under `akai-theme` in `localStorage`)
+- React Router (`^7.2.0`) with smart `/` root routing (unauthenticated visitors route to `/public`; authenticated users open the ERP Dashboard, with SaaS Superadmins entering Platform Mode with `activeSchoolId = null` and Platform summary cards), permission-filtered dashboard cards, and `/login`, `/forgot-password`, `/reset-password`
 - TanStack Query (`^5.66.9`) for server-state management
 - React Hook Form (`^7.54.2`) + `@hookform/resolvers`
 - Zod (`^3.24.2`) validation shared via `@school-erp/contracts`
@@ -1651,8 +1651,8 @@ Deliverable: Production-ready release.
 Tasks:
 - Student and staff plan quota enforcement (`assertSchoolQuota` across creation and bulk import paths).
 - Subscription status and expiry enforcement (`getSubscriptionBlockReason`) blocking operational routes when `past_due`, `cancelled`, or expired while leaving `/api/v1/billing` reachable for renewal.
-- Plan module synchronization (`syncSchoolModulesForPlan`), Super Admin subscription & usage controls (`PlatformPage`), and School Settings Billing tab (`SettingsPage`).
-- Razorpay Subscriptions checkout (`/api/v1/billing/checkout`) and raw-body HMAC-SHA256 idempotent webhook processing (`/api/v1/billing/webhook`, migration `0007_phase8_razorpay_billing`).
+- Plan module synchronization (`syncSchoolModulesForPlan`), Super Admin subscription & usage controls (`PlatformPage` synced to `?tab=schools|plans|audit`), dedicated Platform left-sidebar navigation, Superadmin Platform Mode (`activeSchoolId = null`) & aggregate dashboard cards (`DashboardPage`), and School Settings Billing tab (`SettingsPage`).
+- Razorpay Subscriptions checkout (`/api/v1/billing/checkout`, cancelling superseded subscriptions on free-plan switch) and raw-body HMAC-SHA256 atomic idempotent webhook processing (`/api/v1/billing/webhook`, migration `0007_phase8_razorpay_billing`).
 - Light/dark theme toggle (`ThemeToggle` via `data-bs-theme`), permission-filtered dashboard cards, and smart post-login routing (`/platform` vs `/`).
 - Cloudflare Workers SPA + API/SSR proxy (`apps/web/cloudflare.config.ts`, `apps/web/src/worker.ts`) and production Docker API stack (`docker/docker-compose.prod.yml`).
 
@@ -1789,7 +1789,7 @@ Every module MUST have:
 | Background jobs | BullMQ + Redis 7 | Implemented (D2) |
 | PDF / Exports | `pdfkit` (PDF) + `exceljs` (Excel/CSV) | Implemented (D3) |
 | Public website rendering | Backend server-side rendering + `/website` CMS + admissions/inquiries | Implemented (D4) |
-| Testing | Vitest + Supertest (51 API tests / 11 files, 4 Web tests / 1 file) | Implemented (unit/integration/RLS/billing) |
+| Testing | Vitest + Supertest (52 API tests / 11 files, 6 Web tests / 1 file) | Implemented (unit/integration/RLS/billing) |
 | Documentation | Markdown | Decided |
 
 ---
@@ -1797,9 +1797,12 @@ Every module MUST have:
 ## 17. Final Product Acceptance Criteria & Verified Implementation Status
 
 **Verified Codebase Baseline (Current Release):**
-- **Implemented & Verified Phases (`0`–`8` + Akai Public Portal, Billing & Dark Mode):** Core foundation, RBAC & grouped sidebar shell with light/dark `ThemeToggle` & permission-filtered dashboards, academics/students/staff/attendance/timetable/exams/online exams/homework/promotions, fees (`pdfkit` + `exceljs`) & double-entry accounting, library/transport/hostel/BullMQ notifications, role dashboards & reports, SSR school website (`home`, `about`, `academics`, `classes`, `teachers`, `admissions`, `events`, `news`, `gallery`, `contact`), public Admission Applications (`admission_applications`) & Contact Inquiries (`contact_inquiries`), `/website` CMS, `/login` + `/forgot-password` + `/reset-password` + configurable 9-role Quick Sign In, SaaS onboarding (`/api/v1/platform`), plan quotas & Razorpay subscription billing (`/api/v1/billing`), offline licence check (`/api/v1/settings/license/verify`), school JSON export (`/api/v1/settings/export.json`), Cloudflare Workers web proxy (`apps/web/src/worker.ts`), and PostgreSQL `FORCE ROW LEVEL SECURITY` + billing migrations (`0001`–`0007`).
-- **Automated Checks:** `pnpm typecheck`, `pnpm build`, and `pnpm test` (`@school-erp/contracts` ok, `@school-erp/api`: 11 test files / 51 tests passing including live cross-tenant, PostgreSQL RLS, and Phase 8 subscription/billing checks, `@school-erp/web`: 1 test file / 4 tests passing).
-- **Pre-Production / External Sign-off Still Required Before Pilot Launch:** Live pilot school User Acceptance Testing (UAT), legal/privacy counsel sign-off (e.g., DPDP compliance), external penetration/accessibility audit, automated browser E2E suite, and optional bundling of deferred libraries (`Recharts`, `i18next`) if needed.
+- **Implemented & Verified Phases (`0`–`8` + Akai Public Portal, Billing & Dark Mode):** Core foundation, RBAC & grouped sidebar shell with isolated SaaS `Platform` navigation (`Schools`, `Subscription Plans`, `Platform Audit Logs`), light/dark `ThemeToggle`, permission-filtered & Superadmin dashboard cards, academics/students/staff/attendance/timetable/exams/online exams/homework/promotions, fees (`pdfkit` + `exceljs`) & double-entry accounting, library/transport/hostel/BullMQ notifications, role dashboards & reports, SSR school website (`home`, `about`, `academics`, `classes`, `teachers`, `admissions`, `events`, `news`, `gallery`, `contact`), public Admission Applications (`admission_applications`) & Contact Inquiries (`contact_inquiries`), `/website` CMS, `/login` + `/forgot-password` + `/reset-password` + demo-scoped 9-role Quick Sign In, SaaS onboarding (`/api/v1/platform`), plan quotas (`FOR UPDATE` serialized & reactivation-checked) & Razorpay subscription billing (`/api/v1/billing`), offline licence check (`/api/v1/settings/license/verify`), school JSON export (`/api/v1/settings/export.json`), Cloudflare Workers web proxy (`apps/web/src/worker.ts`), and PostgreSQL `FORCE ROW LEVEL SECURITY` + billing migrations (`0001`–`0007`).
+- **Automated Checks:** `pnpm typecheck`, `pnpm build`, and `pnpm test` (`@school-erp/contracts` ok, `@school-erp/api`: 11 test files / 52 tests passing including live cross-tenant, PostgreSQL RLS, and Phase 8 subscription/billing checks, `@school-erp/web`: 1 test file / 6 tests passing).
+- **Remaining PRD Gaps (Codebase vs. Spec):**
+  - *Support grant revocation & school entry (§4.1):* `POST /api/v1/platform/schools/:id/support-grant` creates and logs break-glass grants (`support_access_grants`), but there is no API/UI to revoke an active grant (`revokedAt`), and `switchActiveSchool` only checks `SchoolMembership` rather than allowing temporary school entry via an active grant.
+  - *Plan editing & restricted platform admins (§4.1):* Platform API supports creating/listing plans (`GET`/`POST /api/v1/platform/plans`), but lacks `PATCH /api/v1/platform/plans/:id` to edit/deactivate plans and lacks UI/API to manage restricted sub-platform admin accounts (`platform_admins`, currently `users.is_platform_admin`).
+  - *Platform health & deferred UI/pre-launch gates (§8.2, §16, §17):* Superadmin dashboard does not yet display live `/readyz`/Redis queue health or Recharts graphs (`D1`); `i18next` translation bundles, automated browser E2E tests, external security/accessibility audits, legal/DPDP sign-off, and pilot school UAT remain pre-launch/deferred.
 
 The School ERP can be considered ready for its initial production release when:
 
