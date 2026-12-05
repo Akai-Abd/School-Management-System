@@ -357,7 +357,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
         </div>
       </div>
       <div class="col-lg-5 d-none d-lg-block">
-        <img src="/public/assets/images/slider-1.svg" alt="Campus" class="slider-img" style="border-radius:22px">
+        <img src="/public/assets/images/slider-1.svg?v=2" alt="Campus" class="slider-img" style="border-radius:22px">
       </div>
     </div>
   </div>

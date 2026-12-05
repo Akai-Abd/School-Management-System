@@ -80,7 +80,7 @@ flowchart LR
 
 ## 🌐 Akai Public Website & Auth Experience
 
-- **Smart Root Routing (`/`):** Unauthenticated visitors opening `http://localhost:5173/` are routed to the active school's SSR landing page (`/public` → `/public/demo-school`); authenticated users open the grouped dark-sidebar EduNexa Dashboard.
+- **Smart Root Routing (`/`):** Unauthenticated visitors opening `http://localhost:5173/` are routed to the active school's SSR landing page (`/public` → `/public/demo-school`); authenticated users open the grouped dark-sidebar Akai Dashboard.
 - **Public Pages:** `Home`, `About`, `Academics`, `Classes` (student counts, sections, subjects), `Our Teachers` (designation, specialization, qualifications, experience—zero contact PII), `Admissions` (online application form stored in `admission_applications`), `Events`, `News & Notices`, `Gallery`, and `Contact Us` (inquiries stored in `contact_inquiries`).
 - **Website Manager (`/website`):** Admin CMS to update Hero/Contact settings, publish pages/news/events, and review/update Admission Applications and Contact Inquiries.
 - **Authentication:** `/login` (password toggle, `Remember me` 30-day session, MFA TOTP prompt), `/forgot-password`, `/reset-password`, and dev-only 9-role **Quick Sign In** (`Superadmin`, `Admin`, `Teacher`, `Parent`, `Student`, `Accountant`, `Librarian`, `Driver`, `Hostel` — requires `NODE_ENV !== 'production'` and `ENABLE_DEMO_QUICK_SIGNIN=true`).
@@ -118,20 +118,20 @@ school-erp/
 │   │   │   │   └── 0006_phase7_contact_inquiries/
 │   │   │   ├── schema.prisma
 │   │   │   └── seed.ts         # Standalone bootstrap + dev demo accounts & showcase seed
-│   │   ├── public/assets/      # Self-hosted theme CSS, Bootstrap Icons & EduNexa SVGs
+│   │   ├── public/assets/      # Self-hosted theme CSS, Bootstrap Icons & Akai SVGs
 │   │   └── src/
 │   │       ├── config/         # Fail-fast Zod environment loader
 │   │       ├── lib/            # Prisma forTenant + nextDocumentNumber, storage, OpenAPI, errors
 │   │       ├── middleware/     # Auth, CSRF, tenant scope, RBAC permissions, module guards
 │   │       └── modules/        # Modular monolith feature slices (auth, academic, website, ...)
 │   └── web/
-│       ├── public/assets/      # EduNexa SVG logo & favicon
+│       ├── public/assets/      # Akai SVG logo & favicon
 │       └── src/
 │           ├── api/            # Typed fetch client with CSRF injection
-│           ├── components/     # Grouped EduNexa sidebar shell (AppLayout) & UI states
+│           ├── components/     # Grouped Akai sidebar shell (AppLayout) & UI states
 │           ├── context/        # Auth, quick-signin, logout & active school switcher
 │           ├── features/       # Auth, Dashboard, Academic, Operations, Finance, Website CMS, Settings
-│           └── styles/         # Shared EduNexa stylesheet (theme.css)
+│           └── styles/         # Shared Akai stylesheet (theme.css)
 ├── packages/
 │   └── contracts/              # Shared Zod DTOs & permission constants (TS Project References)
 ├── docker/
@@ -181,7 +181,7 @@ pnpm dev
 | `pnpm typecheck` | Typecheck `contracts`, `api`, and `web` |
 | `pnpm build` | Build shared contracts, API, and production Vite bundle |
 | `pnpm test` | Run Vitest suites (API: 46 tests / 10 files incl. live RLS; Web: 1 test; contracts ok) |
-| `http://localhost:5173/` | Public EduNexa school website when signed out; Dashboard when signed in |
+| `http://localhost:5173/` | Public Akai school website when signed out; Dashboard when signed in |
 | `http://localhost:5173/public/demo-school` | Public school landing page & subpages (`/classes`, `/teachers`, `/admissions`, `/contact`, etc.) |
 | `http://localhost:5173/login` | Sign In, Forgot/Reset Password & dev-only 9-role Quick Sign In |
 | `http://localhost:4000/docs` | Interactive OpenAPI 3.1 Swagger UI |
