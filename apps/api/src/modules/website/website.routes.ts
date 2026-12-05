@@ -37,6 +37,7 @@ const BUILTIN_PUBLIC_SLUGS = new Set([
   'events',
   'news',
   'gallery',
+  'pricing',
   'contact',
 ]);
 
@@ -313,6 +314,7 @@ publicWebsiteRouter.get('/:schoolSlug/:pageSlug?', async (req, res, next) => {
     const needsStats = pageSlug === 'home' || pageSlug === 'about';
     const needsTeachers = pageSlug === 'home' || pageSlug === 'teachers';
     const needsClasses = pageSlug === 'classes' || pageSlug === 'academics' || pageSlug === 'admissions';
+    const needsPlans = pageSlug === 'pricing';
 
     const school = await prisma.school.findFirst({
       where: { slug: req.params.schoolSlug, status: 'active', deletedAt: null },
@@ -341,7 +343,7 @@ publicWebsiteRouter.get('/:schoolSlug/:pageSlug?', async (req, res, next) => {
     });
     if (!school) throw Errors.notFound('School website not found');
 
-    const [page, studentsCount, teachersCount, classesCount, booksCount, teacherRows, classRows] = await Promise.all([
+    const [page, studentsCount, teachersCount, classesCount, booksCount, teacherRows, classRows, planRows] = await Promise.all([
       prisma.websitePage.findFirst({
         where: { schoolId: school.id, slug: pageSlug, status: 'published' },
         select: { title: true, contentHtml: true, seoTitle: true, seoDescription: true },
@@ -393,6 +395,20 @@ publicWebsiteRouter.get('/:schoolSlug/:pageSlug?', async (req, res, next) => {
               take: 24,
             })
         : [],
+      needsPlans
+        ? prisma.subscriptionPlan.findMany({
+            where: { isActive: true },
+            select: {
+              code: true,
+              name: true,
+              maxStudents: true,
+              maxStaff: true,
+              enabledModulesJson: true,
+              priceMonthlyInr: true,
+            },
+            orderBy: { priceMonthlyInr: 'asc' },
+          })
+        : [],
     ]);
 
     if (req.params.pageSlug && !page && !BUILTIN_PUBLIC_SLUGS.has(pageSlug)) {
@@ -424,6 +440,16 @@ publicWebsiteRouter.get('/:schoolSlug/:pageSlug?', async (req, res, next) => {
       classes: classRows,
       announcements: Array.isArray(school.websiteAnnouncements) ? school.websiteAnnouncements : [],
       events: Array.isArray(school.websiteEvents) ? school.websiteEvents : [],
+      plans: planRows.map((p) => ({
+        code: p.code,
+        name: p.name,
+        maxStudents: p.maxStudents,
+        maxStaff: p.maxStaff,
+        enabledModules: Array.isArray(p.enabledModulesJson)
+          ? p.enabledModulesJson.filter((m): m is string => typeof m === 'string')
+          : [],
+        priceMonthlyInr: Number(p.priceMonthlyInr),
+      })),
       admissionFeedback: pageSlug === 'admissions' || pageSlug === 'contact'
         ? { submitted: req.query.submitted === '1', error: errorMsg }
         : undefined,

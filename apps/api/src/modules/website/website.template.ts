@@ -46,6 +46,14 @@ export interface PublicSiteRenderInput {
   }>;
   announcements: Array<{ title: string; body: string; createdAt: Date }>;
   events: Array<{ title: string; eventDate: Date; description: string | null }>;
+  plans?: Array<{
+    code: string;
+    name: string;
+    maxStudents: number;
+    maxStaff: number;
+    enabledModules: string[];
+    priceMonthlyInr: number;
+  }>;
   admissionFeedback?: { submitted?: boolean; error?: string | null };
   loginUrl: string;
 }
@@ -79,6 +87,7 @@ const NAV_ITEMS: Array<[string, string]> = [
   ['events', 'Events'],
   ['news', 'News'],
   ['gallery', 'Gallery'],
+  ['pricing', 'Pricing'],
   ['contact', 'Contact'],
 ];
 
@@ -108,6 +117,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
     events: 'Events',
     news: 'News & Notices',
     gallery: 'Gallery',
+    pricing: 'Subscription Plans',
     contact: 'Contact Us',
   };
   const pageSubtitleMap: Record<string, string> = {
@@ -119,6 +129,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
     events: 'Upcoming school programmes, celebrations, and key calendar dates.',
     news: 'Official announcements, notices, and campus updates.',
     gallery: 'Highlights from classrooms, laboratories, library, and campus life.',
+    pricing: 'Compare SaaS subscription tiers, student and staff quotas, and included modules.',
     contact: 'Reach our admissions and administrative office with your questions.',
   };
   const defaultTitle = defaultTitleMap[pageSlug] ?? pageSlug.replace(/-/g, ' ');
@@ -181,6 +192,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
           <li><a href="${base}/academics">Academics</a></li>
           <li><a href="${base}/teachers">Teachers</a></li>
           <li><a href="${base}/gallery">Gallery</a></li>
+          <li><a href="${base}/pricing">Pricing</a></li>
         </ul>
       </div>
       <div class="col-6 col-lg-2">
@@ -506,6 +518,43 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
       subBody = eventsCardsHtml;
     } else if (pageSlug === 'gallery') {
       subBody = renderGalleryGrid(false);
+    } else if (pageSlug === 'pricing') {
+      const plans = input.plans ?? [];
+      subBody = plans.length
+        ? `<div class="row g-4">${plans
+            .map((p) => {
+              const priceLabel = p.priceMonthlyInr > 0
+                ? `&#8377;${escapeHtml(p.priceMonthlyInr.toLocaleString('en-IN'))}<span class="fs-6 fw-normal text-muted">/mo</span>`
+                : 'Free';
+              const moduleBadges = p.enabledModules
+                .map((m) => `<span class="badge-soft bg-primary-subtle text-primary text-capitalize">${escapeHtml(m.replace(/_/g, ' '))}</span>`)
+                .join('');
+              return `<div class="col-md-6 col-lg-4">
+  <div class="feature-card feature-card-hover h-100 d-flex flex-column">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <h5 class="fw-bold mb-0">${escapeHtml(p.name)}</h5>
+      <span class="badge-soft bg-teal-subtle text-teal">${escapeHtml(p.code)}</span>
+    </div>
+    <div class="display-6 fw-bold my-2">${priceLabel}</div>
+    <ul class="list-unstyled small text-muted d-grid gap-2 my-3">
+      <li><i class="bi bi-people me-2 text-primary"></i>Up to ${escapeHtml(p.maxStudents.toLocaleString('en-IN'))} active students</li>
+      <li><i class="bi bi-person-badge me-2 text-primary"></i>Up to ${escapeHtml(p.maxStaff.toLocaleString('en-IN'))} active staff</li>
+    </ul>
+    <div class="small text-muted fw-semibold mb-2">Included Modules (${p.enabledModules.length})</div>
+    <div class="d-flex flex-wrap gap-1 mb-4">${moduleBadges || '<span class="text-muted small">Core modules</span>'}</div>
+    <a href="${escapeHtml(loginUrl)}" class="btn btn-primary w-100 mt-auto">Choose Plan &amp; Sign In</a>
+  </div>
+</div>`;
+            })
+            .join('')}</div>`
+        : `<div class="feature-card">
+  <h5 class="fw-bold mb-2">Subscription Plans</h5>
+  <p class="text-muted mb-3">No public subscription tiers are published yet. Sign in to manage your school subscription or contact our team for pricing details.</p>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="${escapeHtml(loginUrl)}" class="btn btn-primary btn-sm px-3">Sign In</a>
+    <a href="${base}/contact" class="btn btn-outline-secondary btn-sm px-3">Contact Us</a>
+  </div>
+</div>`;
     } else if (pageSlug === 'admissions') {
       const hasClasses = classes.some((c) => Boolean(c.id));
       const classOptions = hasClasses

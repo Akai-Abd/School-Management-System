@@ -173,6 +173,46 @@ describe('Phase 5 online exams, SSR website, and role dashboards', () => {
     expect(teachersHtml).toContain('Senior Teacher');
     expect(teachersHtml).toContain('M.Sc. Physics');
     expect(teachersHtml).toContain('8 years experience');
+
+    const pricingHtml = renderPublicSchoolSite({
+      school: { name: 'Demo High School', slug: 'demo-school' },
+      pageSlug: 'pricing',
+      stats: { students: 8, teachers: 3, classes: 1, books: 4 },
+      teachers: [],
+      classes: [],
+      announcements: [],
+      events: [],
+      plans: [
+        {
+          code: 'PRO<script>',
+          name: 'Pro Plan',
+          maxStudents: 500,
+          maxStaff: 60,
+          enabledModules: ['students', 'fees', 'online_exams'],
+          priceMonthlyInr: 2999,
+        },
+      ],
+      loginUrl: '/login',
+    });
+    expect(pricingHtml).toContain('Subscription Plans');
+    expect(pricingHtml).toContain('Pro Plan');
+    expect(pricingHtml).toContain('PRO&lt;script&gt;');
+    expect(pricingHtml).toContain('2,999');
+    expect(pricingHtml).toContain('Up to 500 active students');
+    expect(pricingHtml).toContain('online exams');
+
+    const emptyPricingHtml = renderPublicSchoolSite({
+      school: { name: 'Demo High School', slug: 'demo-school' },
+      pageSlug: 'pricing',
+      stats: { students: 8, teachers: 3, classes: 1, books: 4 },
+      teachers: [],
+      classes: [],
+      announcements: [],
+      events: [],
+      plans: [],
+      loginUrl: '/login',
+    });
+    expect(emptyPricingHtml).toContain('No public subscription tiers are published yet.');
   });
 
   it('should reject cross-origin public form submissions and ignore arbitrary query error text', async () => {
@@ -198,6 +238,13 @@ describe('Phase 5 online exams, SSR website, and role dashboards', () => {
       expect(res.text).not.toContain('Phishing link');
     } else {
       expect(res.status).toBe(404);
+    }
+
+    const pricingRes = await request(app).get('/public/demo-school/pricing');
+    if (pricingRes.status === 200) {
+      expect(pricingRes.text).toContain('Subscription Plans');
+    } else {
+      expect(pricingRes.status).toBe(404);
     }
 
     const badDate = await request(app)
