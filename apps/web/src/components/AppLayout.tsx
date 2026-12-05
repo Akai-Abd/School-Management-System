@@ -79,11 +79,8 @@ export function resolveNavKey(pathname: string, search: string): string {
     : pathname;
 }
 
-export function resolvePageTitle(pathname: string, search: string): string {
-  const effectiveKey = resolveNavKey(pathname, search);
-  const match = ALL_NAV_ITEMS.find((item) => item.to === effectiveKey);
-  if (match) return match.label;
-  return pathname === '/' ? 'Dashboard' : 'Page';
+export function resolvePageTitle(effectiveKey: string): string {
+  return ALL_NAV_ITEMS.find((item) => item.to === effectiveKey)?.label ?? (effectiveKey === '/' ? 'Dashboard' : 'Page');
 }
 
 export function AppLayout() {
@@ -104,7 +101,7 @@ export function AppLayout() {
   })).filter((group) => group.items.length > 0);
 
   const effectiveKey = resolveNavKey(location.pathname, location.search);
-  const pageTitle = resolvePageTitle(location.pathname, location.search);
+  const pageTitle = resolvePageTitle(effectiveKey);
   const publicUrl = activeMembership ? `/public/${activeMembership.schoolSlug}` : '/public/demo-school';
   const initials = (session?.user.fullName ?? 'U')
     .split(/\s+/)

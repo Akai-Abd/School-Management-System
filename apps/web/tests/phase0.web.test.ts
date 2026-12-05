@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthMeResponse } from '@school-erp/contracts';
 import { apiFetch, getCsrfToken, setCsrfToken } from '../src/api/client';
-import { resolvePageTitle } from '../src/components/AppLayout';
+import { resolveNavKey, resolvePageTitle } from '../src/components/AppLayout';
 import { applyTheme, resolveTheme, THEME_STORAGE_KEY } from '../src/components/ThemeToggle';
 import { resolvePostLoginPath } from '../src/features/auth/LoginPage';
 
@@ -46,11 +46,11 @@ describe('Theme helpers', () => {
 
 describe('Navigation and post-login routing', () => {
   it('should resolve page titles even when a route is hidden from the sidebar', () => {
-    expect(resolvePageTitle('/', '')).toBe('Dashboard');
-    expect(resolvePageTitle('/settings', '')).toBe('School Settings');
-    expect(resolvePageTitle('/settings', '?tab=audit')).toBe('Audit Logs');
-    expect(resolvePageTitle('/platform', '')).toBe('Schools');
-    expect(resolvePageTitle('/unknown-path', '')).toBe('Page');
+    expect(resolvePageTitle(resolveNavKey('/', ''))).toBe('Dashboard');
+    expect(resolvePageTitle(resolveNavKey('/settings', ''))).toBe('School Settings');
+    expect(resolvePageTitle(resolveNavKey('/settings', '?tab=audit'))).toBe('Audit Logs');
+    expect(resolvePageTitle(resolveNavKey('/platform', ''))).toBe('Schools');
+    expect(resolvePageTitle(resolveNavKey('/unknown-path', ''))).toBe('Page');
   });
 
   it('should route SaaS superadmins to /platform and school users to /', () => {

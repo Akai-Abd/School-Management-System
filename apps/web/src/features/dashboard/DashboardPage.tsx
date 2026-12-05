@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { EmptyState } from '../../components/States';
+import { EmptyState, ErrorState } from '../../components/States';
 
 interface PortalResponse {
   students: Array<{
@@ -182,6 +182,14 @@ export function DashboardPage() {
           </div>
         )}
       </section>
+
+      {!isPortalRole && summaryQuery.isError && (
+        <ErrorState message="Could not load dashboard." onRetry={() => void summaryQuery.refetch()} />
+      )}
+
+      {isPortalRole && portalQuery.isError && (
+        <ErrorState message="Could not load student portal." onRetry={() => void portalQuery.refetch()} />
+      )}
 
       {m && !isPortalRole && statCards.length > 0 && (
         <div className="row g-3">

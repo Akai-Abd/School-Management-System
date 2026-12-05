@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import { autoGradeObjectiveAnswer, isAttemptExpired } from '../src/modules/onlineExams/onlineExams.routes.js';
+import { buildDashboardSummary } from '../src/modules/dashboards/dashboards.routes.js';
 import { sanitizeRichHtml } from '../src/modules/website/website.routes.js';
 import { renderPublicSchoolSite } from '../src/modules/website/website.template.js';
 
@@ -210,5 +211,66 @@ describe('Phase 5 online exams, SSR website, and role dashboards', () => {
         email: 'parent@example.com',
       });
     expect([303, 404]).toContain(badDate.status);
+  });
+
+  it('should filter dashboard summary metrics by permission and enabled module', async () => {
+    const fakeDb = {
+      student: { count: async () => 12 },
+      staff: { count: async () => 5 },
+      leaveRequest: { count: async () => 2 },
+      invoice: { findMany: async () => [{ totalAmount: 1000, discountAmount: 0, paidAmount: 400 }] },
+      payment: { findMany: async () => [{ amount: 400 }] },
+      book: { count: async () => 9 },
+      bookCopy: { count: async () => 7 },
+      transportRoute: { count: async () => 3 },
+      hostelBed: { count: async () => 4 },
+    } as never;
+
+    const driverSummary = await buildDashboardSummary(
+      {
+        sessionId: 's1',
+        userId: 'u1',
+        email: 'driver@school.local',
+        fullName: 'Demo Driver',
+        isPlatformAdmin: false,
+        activeSchoolId: 'school-1',
+        csrfToken: 'csrf',
+        roles: ['driver'],
+        permissions: new Set(['transport.view']),
+        enabledModules: new Set(['students', 'staff', 'fees', 'library', 'transport', 'hostel']),
+      },
+      fakeDb,
+    );
+    expect(driverSummary.metrics).toEqual({
+      totalStudents: 0,
+      totalStaff: 0,
+      pendingLeaves: 0,
+      feeCollected: 0,
+      feeOutstanding: 0,
+      totalBooks: 0,
+      availableBookCopies: 0,
+      activeRoutes: 3,
+      occupiedBeds: 0,
+      totalBeds: 0,
+    });
+
+    const adminSummary = await buildDashboardSummary(
+      {
+        sessionId: 's2',
+        userId: 'u2',
+        email: 'admin@school.local',
+        fullName: 'Admin',
+        isPlatformAdmin: false,
+        activeSchoolId: 'school-1',
+        csrfToken: 'csrf',
+        roles: ['school_admin'],
+        permissions: new Set(),
+        enabledModules: new Set(['students', 'transport']),
+      },
+      fakeDb,
+    );
+    expect(adminSummary.metrics.totalStudents).toBe(12);
+    expect(adminSummary.metrics.activeRoutes).toBe(3);
+    expect(adminSummary.metrics.totalStaff).toBe(0);
   });
 });
