@@ -28,7 +28,7 @@
   <a href="#-tech-stack">Tech Stack</a> •
   <a href="#-quick-start">Quick Start</a> •
   <a href="#-roadmap">Roadmap</a> •
-  <a href="School%20Management%20System%20v1.1.md">PRD v1.1</a>
+  <a href="School%20Management%20System.md">PRD</a>
 </p>
 
 </div>
@@ -36,8 +36,8 @@
 ---
 
 > [!NOTE]
-> **Project Status — Phases 0–7 + Akai Public Portal & CMS Implemented & Verified**
-> Full modular-monolith ERP covering Core Admin, Academics, Attendance, Timetable, Exams/Online Exams, Homework, Fees (`pdfkit` + `exceljs`), Double-Entry Accounting, Library, Transport, Hostel, BullMQ Notifications, SSR School Website (`Home`, `Classes`, `Our Teachers`, `News & Notices`, `Events`, `Admissions`, `Gallery`, `Contact Us` + admin CMS), Auth & Password Reset UI, SaaS Platform Onboarding, Offline Licensing, and PostgreSQL `FORCE ROW LEVEL SECURITY`. Full specification: [School Management System v1.1.md](School%20Management%20System%20v1.1.md).
+> **Project Status — Phases 0–8 + Akai Public Portal, Billing & Dark Mode Implemented & Verified**
+> Full modular-monolith ERP covering Core Admin, Academics, Attendance, Timetable, Exams/Online Exams, Homework, Fees (`pdfkit` + `exceljs`), Double-Entry Accounting, Library, Transport, Hostel, BullMQ Notifications, SSR School Website (`Home`, `Classes`, `Our Teachers`, `News & Notices`, `Events`, `Admissions`, `Gallery`, `Contact Us` + admin CMS), Auth & Password Reset UI, Dark/Light Theme Toggle, SaaS Platform Onboarding, Plan Quotas & Razorpay Subscriptions/Webhooks, Offline Licensing, Cloudflare Workers Web Proxy, and PostgreSQL `FORCE ROW LEVEL SECURITY`. Full specification: [School Management System.md](School%20Management%20System.md).
 
 ---
 
@@ -72,18 +72,20 @@ flowchart LR
 - **Multi-School Safe Roles:** `user_roles` is bound to `(school_membership_id, school_id, role_id)`—preventing privilege bleed across schools.
 - **No Trust in Client Uploads:** Magic-byte inspection allows only `PNG`, `JPEG`, `WebP`, and `PDF`; private downloads enforce `Content-Disposition: attachment` or short-lived S3 signed URLs.
 - **Atomic School Sequences:** `document_sequences` generates race-free, school-scoped prefixes (`ADM-`, `EMP-`, `INV-`, `RCP-`, `JRN-`).
-- **Fail-Fast Config:** Startup Zod validation rejects unsafe production defaults (`SESSION_SECRET`, missing S3 credentials, or `ENABLE_DEMO_QUICK_SIGNIN=true` in production).
+- **Fail-Fast Config:** Startup Zod validation rejects unsafe production defaults (`SESSION_SECRET`) and missing S3 credentials when `STORAGE_DRIVER=s3`.
 - **Hardened Public SSR & Forms:** Self-hosted static assets (`/public/assets/*`) satisfy strict Helmet CSP, `sanitizeRichHtml` strips unsafe tags/handlers/URIs, and public Admissions/Contact POSTs enforce rate limiting, same-origin checks, and allowlisted error codes.
 - **PostgreSQL Row-Level Security (RLS):** Migrations `0004`–`0006` enforce `FORCE ROW LEVEL SECURITY` scoped by `app.current_school_id`.
+- **SaaS Quota & Webhook Hardening:** `assertSchoolQuota` enforces `maxStudents` and `maxStaff` inside creation transactions, expired/`past_due`/`cancelled` SaaS schools are blocked except `/api/v1/billing` for renewal, and Razorpay webhooks verify raw-body HMAC-SHA256 signatures with `billing_webhook_events` idempotency (migration `0007`).
 
 ---
 
-## 🌐 Akai Public Website & Auth Experience
+## 🌐 Akai Public Website, Theme & Auth Experience
 
-- **Smart Root Routing (`/`):** Unauthenticated visitors opening `http://localhost:5173/` are routed to the active school's SSR landing page (`/public` → `/public/demo-school`); authenticated users open the grouped dark-sidebar Akai Dashboard.
-- **Public Pages:** `Home`, `About`, `Academics`, `Classes` (student counts, sections, subjects), `Our Teachers` (designation, specialization, qualifications, experience—zero contact PII), `Admissions` (online application form stored in `admission_applications`), `Events`, `News & Notices`, `Gallery`, and `Contact Us` (inquiries stored in `contact_inquiries`).
+- **Smart Root Routing (`/`):** Unauthenticated visitors opening `http://localhost:5173/` are routed to the active school's SSR landing page (`/public` → `/public/demo-school`); authenticated users open the grouped dark-sidebar Akai Dashboard (SaaS Superadmins route to `/platform` after login).
+- **Public Pages:** `Home`, `About`, `Academics`, `Classes` (student counts, sections, subjects), `Our Teachers` (designation, specialization, qualifications, experience—zero contact PII), `Admissions` (online application form stored in `admission_applications`), `Events`, `News & Notices` (`/news`), `Gallery`, and `Contact Us` (inquiries stored in `contact_inquiries`).
 - **Website Manager (`/website`):** Admin CMS to update Hero/Contact settings, publish pages/news/events, and review/update Admission Applications and Contact Inquiries.
-- **Authentication:** `/login` (password toggle, `Remember me` 30-day session, MFA TOTP prompt), `/forgot-password`, `/reset-password`, and dev-only 9-role **Quick Sign In** (`Superadmin`, `Admin`, `Teacher`, `Parent`, `Student`, `Accountant`, `Librarian`, `Driver`, `Hostel` — requires `NODE_ENV !== 'production'` and `ENABLE_DEMO_QUICK_SIGNIN=true`).
+- **Dark Mode & Permission-Guarded UI:** Light/dark theme switcher (`ThemeToggle` via `data-bs-theme`, persisted in `localStorage`) across authenticated portals, with permission-filtered dashboard cards and SaaS Billing/Subscription management (`/settings?tab=billing` & `/platform`).
+- **Authentication:** `/login` (password toggle, `Remember me` 30-day session, MFA TOTP prompt), `/forgot-password`, `/reset-password`, and configurable 9-role **Quick Sign In** (`Superadmin`, `Admin`, `Teacher`, `Parent`, `Student`, `Accountant`, `Librarian`, `Driver`, `Hostel` — gated by `ENABLE_DEMO_QUICK_SIGNIN=true`, `false` by default).
 
 ---
 
@@ -91,8 +93,8 @@ flowchart LR
 
 | Layer | Technologies |
 |---|---|
-| **Frontend** | React 18 • Vite 6 • TypeScript • Bootstrap 5 • React Router • TanStack Query • React Hook Form • Zod |
-| **Backend** | Node.js 22+ • Express • TypeScript • Prisma ORM • Zod • Argon2id • Pino • BullMQ |
+| **Frontend** | React 18 • Vite 7 • TypeScript • Bootstrap 5 (Light/Dark) • React Router • TanStack Query • React Hook Form • Zod • Cloudflare Workers (`@cloudflare/vite-plugin`) |
+| **Backend** | Node.js 22+ • Express • TypeScript • Prisma ORM • Zod • Argon2id • Pino • BullMQ • Razorpay Subscriptions/Webhooks |
 | **Data & Queue** | PostgreSQL 16 • Redis 7 |
 | **Storage & Docs** | Local / AWS S3 SDK (`@aws-sdk/client-s3`) • OpenAPI 3.1 (`zod-to-openapi` + Swagger UI) |
 | **Testing & CI** | Vitest • Supertest • GitHub Actions |
@@ -115,27 +117,32 @@ school-erp/
 │   │   │   │   ├── 0003_phase4_partial_indexes/
 │   │   │   │   ├── 0004_phase6_rls/
 │   │   │   │   ├── 0005_phase7_admission_applications/
-│   │   │   │   └── 0006_phase7_contact_inquiries/
+│   │   │   │   ├── 0006_phase7_contact_inquiries/
+│   │   │   │   └── 0007_phase8_razorpay_billing/
 │   │   │   ├── schema.prisma
 │   │   │   └── seed.ts         # Standalone bootstrap + dev demo accounts & showcase seed
+│   │   ├── Dockerfile
 │   │   ├── public/assets/      # Self-hosted theme CSS, Bootstrap Icons & Akai SVGs
 │   │   └── src/
 │   │       ├── config/         # Fail-fast Zod environment loader
-│   │       ├── lib/            # Prisma forTenant + nextDocumentNumber, storage, OpenAPI, errors
+│   │       ├── lib/            # Prisma forTenant + nextDocumentNumber, subscription quotas, storage, OpenAPI, errors
 │   │       ├── middleware/     # Auth, CSRF, tenant scope, RBAC permissions, module guards
-│   │       └── modules/        # Modular monolith feature slices (auth, academic, website, ...)
+│   │       └── modules/        # Modular monolith feature slices (auth, academic, billing, website, ...)
 │   └── web/
+│       ├── cloudflare.config.ts # Cloudflare Workers SPA + API/SSR proxy config
 │       ├── public/assets/      # Akai SVG logo & favicon
 │       └── src/
 │           ├── api/            # Typed fetch client with CSRF injection
-│           ├── components/     # Grouped Akai sidebar shell (AppLayout) & UI states
+│           ├── components/     # Grouped Akai sidebar shell (AppLayout), ThemeToggle & UI states
 │           ├── context/        # Auth, quick-signin, logout & active school switcher
-│           ├── features/       # Auth, Dashboard, Academic, Operations, Finance, Website CMS, Settings
-│           └── styles/         # Shared Akai stylesheet (theme.css)
+│           ├── features/       # Auth, Dashboard, Academic, Operations, Finance, Website CMS, Platform, Settings
+│           ├── styles/         # Shared Akai stylesheet (theme.css + dark mode)
+│           └── worker.ts       # Cloudflare Worker proxying /api, /public, /healthz, /readyz
 ├── packages/
 │   └── contracts/              # Shared Zod DTOs & permission constants (TS Project References)
 ├── docker/
-│   └── docker-compose.yml      # Optional PostgreSQL 16 + Redis 7 containers
+│   ├── docker-compose.yml      # Optional PostgreSQL 16 + Redis 7 containers
+│   └── docker-compose.prod.yml # Production API + PostgreSQL 16 + Redis 7 stack
 └── .github/workflows/ci.yml
 ```
 
@@ -179,11 +186,11 @@ pnpm dev
 | Command / URL | Purpose |
 |---|---|
 | `pnpm typecheck` | Typecheck `contracts`, `api`, and `web` |
-| `pnpm build` | Build shared contracts, API, and production Vite bundle |
-| `pnpm test` | Run Vitest suites (API: 46 tests / 10 files incl. live RLS; Web: 1 test; contracts ok) |
+| `pnpm build` | Build shared contracts, API, and production Vite + Cloudflare Worker bundle |
+| `pnpm test` | Run Vitest suites (API: 51 tests / 11 files incl. live RLS & billing; Web: 4 tests / 1 file; contracts ok) |
 | `http://localhost:5173/` | Public Akai school website when signed out; Dashboard when signed in |
-| `http://localhost:5173/public/demo-school` | Public school landing page & subpages (`/classes`, `/teachers`, `/admissions`, `/contact`, etc.) |
-| `http://localhost:5173/login` | Sign In, Forgot/Reset Password & dev-only 9-role Quick Sign In |
+| `http://localhost:5173/public/demo-school` | Public school landing page & subpages (`/classes`, `/teachers`, `/admissions`, `/news`, `/contact`, etc.) |
+| `http://localhost:5173/login` | Sign In, Forgot/Reset Password & configurable 9-role Quick Sign In |
 | `http://localhost:4000/docs` | Interactive OpenAPI 3.1 Swagger UI |
 | `http://localhost:4000/healthz` | API liveness & active `APP_MODE` |
 
@@ -199,6 +206,7 @@ pnpm dev
 | **Phase 3A & 5A (MVP)** | Fee structures, invoices, payments, `pdfkit` receipts/report cards, `exceljs` export, maker-checker refunds, portals | ✅ Done |
 | **Phase 3B & 4** | Double-entry accounting, library, transport, hostel, BullMQ async notifications | ✅ Done |
 | **Phase 5B – 7** | Online exams, SSR dynamic school website, SaaS onboarding, PostgreSQL RLS, offline licence, full export | ✅ Done |
+| **Phase 8** | SaaS plan quotas, subscription enforcement, Razorpay billing & idempotent webhooks, dark mode, Cloudflare Workers web proxy | ✅ Done |
 
 ---
 

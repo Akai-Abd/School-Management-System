@@ -1,8 +1,8 @@
-# EduNexa — School Management System (School ERP) — Product Requirements Document (PRD)
+# Akai— School Management System (School ERP) — Product Requirements Document (PRD)
 
 **Version:** 1.1 (Synced with Codebase)  
-**Status:** Implemented & Verified — Phases 0–7 + EduNexa Public Website & Admissions/Inquiries Portal implemented and tested; pilot school UAT, legal privacy sign-off, and optional UI/analytics enhancements (Recharts, `i18next`) remain pre-launch/deferred  
-**Date:** 25 November 2026  
+**Status:** Implemented & Verified — Phases 0–8 (including Akai Public Website & Admissions/Inquiries Portal, SaaS Subscriptions/Quotas/Razorpay Billing, Dark Mode UI, and Cloudflare Workers Web Proxy) implemented and tested; pilot school UAT, legal privacy sign-off, and optional UI/analytics enhancements (Recharts, `i18next`) remain pre-launch/deferred  
+**Date:** 6 December 2026  
 **Supersedes:** v1.0 (25 November 2026)  
 **Product Type:** Multi-Tenant School ERP (`APP_MODE=saas`) + Standalone School Management Software (`APP_MODE=standalone`)
 
@@ -85,7 +85,7 @@ A **Hostel Warden** is supported as a pre-seeded, configurable role template (se
 
 ### 1.4 Out of Scope for the Initial Release
 
-- Online payment gateway collection (parents view invoices and receipts; payments are recorded by staff using offline modes in v1).
+- Online fee payment gateway collection (parents view invoices and receipts; student fee payments are recorded by staff using offline modes in v1; SaaS platform subscription billing uses Razorpay Subscriptions + webhooks in Phase 8).
 - Native mobile applications (the web application is responsive; web push may be offered).
 - Live GPS tracking, biometric/RFID integration, library barcode scanning.
 - Advanced exam proctoring, AI-assisted reporting (online admission applications & contact inquiries are **in scope and implemented** in `M17`).
@@ -214,10 +214,10 @@ Items marked **(confirm)** are recommended defaults that must be ratified in §1
 ### 3.1 Frontend
 
 - React 18 (`^18.3.1`)
-- Vite 6 (`^6.1.1`)
+- Vite 7 (`^7.3.8`) + `@cloudflare/vite-plugin` (`cf`) for production Cloudflare Workers SPA + API/SSR proxy (`apps/web/cloudflare.config.ts`, `apps/web/src/worker.ts`)
 - TypeScript (`^5.7.3`)
-- Bootstrap 5 (`^5.3.3`) + `bootstrap-icons` (`^1.11.3`) with EduNexa grouped dark-sidebar navigation shell (`AppLayout`)
-- React Router (`^7.2.0`) with smart `/` root routing (unauthenticated visitors route to `/public`; authenticated users open the ERP Dashboard) and `/login`, `/forgot-password`, `/reset-password`
+- Bootstrap 5 (`^5.3.3`) + `bootstrap-icons` (`^1.11.3`) with Akai grouped dark-sidebar navigation shell (`AppLayout`) and light/dark `ThemeToggle` (`data-bs-theme`, persisted under `akai-theme` in `localStorage`)
+- React Router (`^7.2.0`) with smart `/` root routing (unauthenticated visitors route to `/public`; authenticated users open the ERP Dashboard, with SaaS Superadmins routed post-login to `/platform`), permission-filtered dashboard cards, and `/login`, `/forgot-password`, `/reset-password`
 - TanStack Query (`^5.66.9`) for server-state management
 - React Hook Form (`^7.54.2`) + `@hookform/resolvers`
 - Zod (`^3.24.2`) validation shared via `@school-erp/contracts`
@@ -251,7 +251,7 @@ Requirements:
 
 ### 3.3 Infrastructure
 
-- Docker and Docker Compose (`docker/docker-compose.yml`, `docker/docker-compose.prod.yml`) as well as supported native OS installations of PostgreSQL 16+ and Redis 7+.
+- Docker and Docker Compose (`docker/docker-compose.yml`, `docker/docker-compose.prod.yml`, `apps/api/Dockerfile`), Cloudflare Workers (`apps/web/cloudflare.config.ts`, `apps/web/src/worker.ts`) for edge frontend + API/SSR proxy, as well as supported native OS installations of PostgreSQL 16+ and Redis 7+.
 - Reverse proxy with HTTPS (production).
 - PostgreSQL 16 database.
 - Background job queue: BullMQ (`^5.41.5`) + Redis 7 (`ioredis`) in both SaaS and Standalone stacks (single queue code path implemented in Phase 0; §19 D2).
@@ -285,6 +285,7 @@ Providers are accessed through adapters so they can be swapped per deployment:
 | SMS | Provider adapter; for India, commercial SMS requires regulatory sender and template registration (DLT) — verify current requirements before launch |
 | WhatsApp (optional) | Business API adapter with pre-approved templates |
 | Web push (optional) | Standards-based web push; per-device token records |
+| SaaS Billing (Phase 8) | Razorpay Subscriptions REST API + raw-body HMAC-SHA256 webhooks (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) |
 
 Provider credentials are stored per school (`school_integrations`), encrypted at rest and never returned by the API.
 
@@ -446,7 +447,7 @@ Access levels: **F** = full within school, **A** = assigned records only, **O** 
 ## 5. Functional Requirements
 
 ### M01 — Platform and School Management
-**Phase:** 0–1 (SaaS onboarding and plans: Phase 6) | **MVP:** Partial (school profile, settings, status)
+**Phase:** 0–1 (SaaS onboarding and plans: Phase 6; quotas, subscription enforcement & Razorpay billing: Phase 8) | **MVP:** Partial (school profile, settings, status)
 
 Features:
 - School registration.
@@ -454,7 +455,7 @@ Features:
 - School logo and branding.
 - Academic configuration.
 - School status management (active, suspended, deactivated).
-- Subscription and plan management (SaaS).
+- Subscription and plan management (SaaS), including active student/staff headcount quotas (`assertSchoolQuota`), plan-to-module synchronization (`syncSchoolModulesForPlan`), subscription status/expiry enforcement (`past_due`, `cancelled`, expired `endsAt`), and self-serve Razorpay checkout + idempotent webhook lifecycle (`POST /api/v1/billing/checkout`, `/api/v1/billing/webhook`).
 - Deployment configuration.
 - School-specific settings (timezone, currency, locale, working days).
 - Module enablement and plan limits (feature flags).
@@ -468,6 +469,7 @@ Acceptance criteria:
 - M01-AC4: Academic configuration is maintained independently for each school.
 - M01-AC5: Disabled modules are inaccessible through both UI and API, and their data is retained.
 - M01-AC6: Deactivating a school blocks logins for that school but preserves all data.
+- M01-AC7: In SaaS mode, schools cannot exceed their plan's `maxStudents` or `maxStaff` quotas, and expired/`past_due`/`cancelled` schools are blocked from operational routes while retaining access to `/api/v1/billing` for renewal.
 
 ### M02 — Student Management
 **Phase:** 1 (promotion, transfer and certificates: Phase 2) | **MVP:** Yes
@@ -872,7 +874,7 @@ Acceptance criteria:
 **Phase:** 5 (+ Phase 7 public admissions & inquiries) | **MVP:** No | **Status:** Implemented & Verified
 
 Features:
-- Built-in server-rendered (SSR) public pages under `/public` and `/public/:schoolSlug/:pageSlug?`: Home (`home`), About (`about`), Academics (`academics`), Classes (`classes` — student/section counts & subjects), Our Teachers (`teachers` — designation, specialization, qualifications, experience; no private contact PII), Admissions (`admissions` — showcase + public application form), Events (`events`), News & Notices (`announcements`), Gallery (`gallery` — self-hosted SVGs under `/public/assets/`), and Contact Us (`contact` — public inquiry form).
+- Built-in server-rendered (SSR) public pages under `/public` and `/public/:schoolSlug/:pageSlug?`: Home (`home`), About (`about`), Academics (`academics`), Classes (`classes` — student/section counts & subjects), Our Teachers (`teachers` — designation, specialization, qualifications, experience; no private contact PII), Admissions (`admissions` — showcase + public application form), Events (`events`), News & Notices (`news`), Gallery (`gallery` — self-hosted SVGs under `/public/assets/`), and Contact Us (`contact` — public inquiry form).
 - Custom CMS pages (`website_pages`) with draft/published states, custom slugs, SEO metadata (`seo_title`, `seo_description`), and server-side HTML sanitization (`sanitizeRichHtml`).
 - Website settings (`website_settings`): tagline, Principal's message, contact email/phone, address, SEO description.
 - Announcements (`website_announcements`) and Events (`website_events`) publishing via `/website` CMS (`/api/v1/website`).
@@ -954,8 +956,9 @@ Tables marked † are new in v1.1. Where the implemented Prisma schema (`apps/ap
 - schools
 - school_memberships
 - school_settings
-- school_subscriptions
-- subscription_plans (includes `enabled_modules_json` + limits, consolidating planned `plan_features` †)
+- school_subscriptions (includes `razorpay_subscription_id` in migration `0007`)
+- subscription_plans (includes `enabled_modules_json`, limits, and `razorpay_plan_id` in migration `0007`, consolidating planned `plan_features` †)
+- billing_webhook_events † (idempotent Razorpay webhook event log, migration `0007`)
 - school_modules †
 - support_access_grants †
 - platform_audit_logs † (with `users.is_platform_admin` / platform role checks in place of separate `platform_admins` †)
@@ -1119,7 +1122,7 @@ Tables marked † are new in v1.1. Where the implemented Prisma schema (`apps/ap
 - website_events †
 - admission_applications † (public & CMS admission inquiry/application workflow, migration `0005`)
 - contact_inquiries † (public & CMS contact inquiries, migration `0006`)
-- *(Planned/deferred: `website_menus`, `website_galleries`, `website_media` † — current implementation uses built-in EduNexa public navigation and self-hosted showcase SVGs under `/public/assets/`)*
+- *(Planned/deferred: `website_menus`, `website_galleries`, `website_media` † — current implementation uses built-in Akai public navigation and self-hosted showcase SVGs under `/public/assets/`)*
 
 ### 6.4 Tenant Isolation
 
@@ -1165,9 +1168,10 @@ Use REST APIs with JSON requests and responses. Breaking changes require a new v
 
 | Group | Mounted route |
 |---|---|
-| Authentication | `/api/v1/auth` (includes dev-only `/quick-signin` and `/demo-config`) |
+| Authentication | `/api/v1/auth` (includes `/quick-signin` and `/demo-config` gated by `ENABLE_DEMO_QUICK_SIGNIN`) |
+| SaaS Billing & Subscriptions | `/api/v1/billing` (`/subscription`, `/checkout`, raw-body `/webhook`) |
 | Current user / portals | `/api/v1/me` |
-| Platform (Super Admin) | `/api/v1/platform` (`/plans`, `/schools`, `/schools/:id/status`, `/schools/:id/support-grant`, `/audit-logs`) |
+| Platform (Super Admin) | `/api/v1/platform` (`/plans`, `/schools`, `/schools/:id/status`, `/schools/:id/subscription`, `/schools/:id/support-grant`, `/audit-logs`) |
 | School settings, modules, sequences, export & offline licence | `/api/v1/settings` (`/`, `/modules`, `/sequences/:docType`, `/export.json`, `/license/verify`) |
 | Audit logs | `/api/v1/audit-logs` |
 | Users, Roles & Permissions | `/api/v1` (`/users`, `/roles`, `/permissions`) |
@@ -1491,7 +1495,7 @@ Initial engineering targets, subject to load testing against the capacity assump
 
 ## 12. Development Roadmap
 
-The product was planned and delivered in controlled phases (`Phases 0–7` implemented in codebase; cross-cutting capabilities built in **Phase 0** and extended through **Phase 7** + EduNexa public website/admissions portal). Remaining external launch gates (pilot school UAT, legal/privacy sign-off, external security audit) are tracked in §17.
+The product was planned and delivered in controlled phases (`Phases 0–8` implemented in codebase; cross-cutting capabilities built in **Phase 0** and extended through **Phase 8** — including the Akai public website/admissions portal, SaaS subscriptions/quotas/Razorpay billing, dark mode UI, and Cloudflare Workers web proxy). Remaining external launch gates (pilot school UAT, legal/privacy sign-off, external security audit) are tracked in §17.
 
 ### Phase 0 — Foundation and Engineering Setup
 
@@ -1642,6 +1646,18 @@ Tasks:
 
 Deliverable: Production-ready release.
 
+### Phase 8 — SaaS Subscriptions, Billing & Deployment Polish
+
+Tasks:
+- Student and staff plan quota enforcement (`assertSchoolQuota` across creation and bulk import paths).
+- Subscription status and expiry enforcement (`getSubscriptionBlockReason`) blocking operational routes when `past_due`, `cancelled`, or expired while leaving `/api/v1/billing` reachable for renewal.
+- Plan module synchronization (`syncSchoolModulesForPlan`), Super Admin subscription & usage controls (`PlatformPage`), and School Settings Billing tab (`SettingsPage`).
+- Razorpay Subscriptions checkout (`/api/v1/billing/checkout`) and raw-body HMAC-SHA256 idempotent webhook processing (`/api/v1/billing/webhook`, migration `0007_phase8_razorpay_billing`).
+- Light/dark theme toggle (`ThemeToggle` via `data-bs-theme`), permission-filtered dashboard cards, and smart post-login routing (`/platform` vs `/`).
+- Cloudflare Workers SPA + API/SSR proxy (`apps/web/cloudflare.config.ts`, `apps/web/src/worker.ts`) and production Docker API stack (`docker/docker-compose.prod.yml`).
+
+Deliverable: Monetizable SaaS billing, quota enforcement, and edge-ready web deployment.
+
 ### Indicative Schedule
 
 Planning assumption: a team of 3–4 experienced engineers plus part-time QA and design. This estimate replaces the 18–24 week figure in v1.0, which did not cover the cross-cutting services, additional modules and pilot phase now specified. It MUST be validated by engineering planning before commitment.
@@ -1752,9 +1768,10 @@ Every module MUST have:
 
 | Area | Decision | Status |
 |---|---|---|
-| Frontend | React 18 + Vite 6 + TypeScript | Implemented |
+| Frontend | React 18 + Vite 7 + TypeScript | Implemented |
 | Backend | Node.js 22+ + Express 4 + TypeScript | Implemented |
-| UI | Bootstrap 5 + `bootstrap-icons` + grouped dark sidebar | Implemented |
+| UI | Bootstrap 5 + `bootstrap-icons` + grouped dark sidebar + light/dark `ThemeToggle` | Implemented |
+| Edge Frontend Proxy | Cloudflare Workers (`@cloudflare/vite-plugin`, `apps/web/src/worker.ts`) | Implemented |
 | HTTP client | Standardized Fetch wrapper (`X-CSRF-Token`) | Implemented |
 | Charts | Recharts (decided in D1; not yet installed in `apps/web`, dashboards currently use Bootstrap cards) | Deferred in bundle (D1) |
 | Database | PostgreSQL 16 | Implemented |
@@ -1763,6 +1780,7 @@ Every module MUST have:
 | API documentation | OpenAPI 3.1 (`/docs`, `/openapi.json`) | Implemented |
 | Authentication | Secure server-managed sessions (`Argon2id` + HTTP-only cookie + CSRF) | Implemented |
 | Authorization | RBAC + record-level permissions + `forTenant` + PostgreSQL RLS (`0004`–`0006`) | Implemented |
+| SaaS Billing | Razorpay Subscriptions + HMAC-SHA256 webhooks (`0007`) + quota enforcement | Implemented |
 | Architecture | Modular monolith | Implemented |
 | SaaS tenancy | Shared multi-tenant database (`APP_MODE=saas`) | Implemented |
 | Standalone | Independent deployment and database (`APP_MODE=standalone`) | Implemented |
@@ -1771,7 +1789,7 @@ Every module MUST have:
 | Background jobs | BullMQ + Redis 7 | Implemented (D2) |
 | PDF / Exports | `pdfkit` (PDF) + `exceljs` (Excel/CSV) | Implemented (D3) |
 | Public website rendering | Backend server-side rendering + `/website` CMS + admissions/inquiries | Implemented (D4) |
-| Testing | Vitest + Supertest (46 API tests / 10 files, 1 Web test) | Implemented (unit/integration/RLS) |
+| Testing | Vitest + Supertest (51 API tests / 11 files, 4 Web tests / 1 file) | Implemented (unit/integration/RLS/billing) |
 | Documentation | Markdown | Decided |
 
 ---
@@ -1779,8 +1797,8 @@ Every module MUST have:
 ## 17. Final Product Acceptance Criteria & Verified Implementation Status
 
 **Verified Codebase Baseline (Current Release):**
-- **Implemented & Verified Phases (`0`–`7` + EduNexa Public Portal & Auth UI):** Core foundation, RBAC & grouped sidebar shell, academics/students/staff/attendance/timetable/exams/online exams/homework/promotions, fees (`pdfkit` + `exceljs`) & double-entry accounting, library/transport/hostel/BullMQ notifications, role dashboards & reports, SSR school website (`home`, `about`, `academics`, `classes`, `teachers`, `admissions`, `events`, `announcements`, `gallery`, `contact`), public Admission Applications (`admission_applications`) & Contact Inquiries (`contact_inquiries`), `/website` CMS, `/login` + `/forgot-password` + `/reset-password` + dev-only 9-role Quick Sign In, SaaS onboarding (`/api/v1/platform`), offline licence check (`/api/v1/settings/license/verify`), school JSON export (`/api/v1/settings/export.json`), and PostgreSQL `FORCE ROW LEVEL SECURITY` migrations (`0001`–`0006`).
-- **Automated Checks:** `pnpm test` (`@school-erp/contracts`, `@school-erp/api`: 10 test files / 46 tests including live cross-tenant and PostgreSQL RLS checks, `@school-erp/web`: 1 test).
+- **Implemented & Verified Phases (`0`–`8` + Akai Public Portal, Billing & Dark Mode):** Core foundation, RBAC & grouped sidebar shell with light/dark `ThemeToggle` & permission-filtered dashboards, academics/students/staff/attendance/timetable/exams/online exams/homework/promotions, fees (`pdfkit` + `exceljs`) & double-entry accounting, library/transport/hostel/BullMQ notifications, role dashboards & reports, SSR school website (`home`, `about`, `academics`, `classes`, `teachers`, `admissions`, `events`, `news`, `gallery`, `contact`), public Admission Applications (`admission_applications`) & Contact Inquiries (`contact_inquiries`), `/website` CMS, `/login` + `/forgot-password` + `/reset-password` + configurable 9-role Quick Sign In, SaaS onboarding (`/api/v1/platform`), plan quotas & Razorpay subscription billing (`/api/v1/billing`), offline licence check (`/api/v1/settings/license/verify`), school JSON export (`/api/v1/settings/export.json`), Cloudflare Workers web proxy (`apps/web/src/worker.ts`), and PostgreSQL `FORCE ROW LEVEL SECURITY` + billing migrations (`0001`–`0007`).
+- **Automated Checks:** `pnpm typecheck`, `pnpm build`, and `pnpm test` (`@school-erp/contracts` ok, `@school-erp/api`: 11 test files / 51 tests passing including live cross-tenant, PostgreSQL RLS, and Phase 8 subscription/billing checks, `@school-erp/web`: 1 test file / 4 tests passing).
 - **Pre-Production / External Sign-off Still Required Before Pilot Launch:** Live pilot school User Acceptance Testing (UAT), legal/privacy counsel sign-off (e.g., DPDP compliance), external penetration/accessibility audit, automated browser E2E suite, and optional bundling of deferred libraries (`Recharts`, `i18next`) if needed.
 
 The School ERP can be considered ready for its initial production release when:
@@ -1844,9 +1862,9 @@ The School ERP can be considered ready for its initial production release when:
 
 ## Conclusion
 
-This PRD documents both the functional/technical baseline and the implemented **EduNexa** codebase across multi-school SaaS (`APP_MODE=saas`) and standalone (`APP_MODE=standalone`) deployments.
+This PRD documents both the functional/technical baseline and the implemented **Akai** codebase across multi-school SaaS (`APP_MODE=saas`) and standalone (`APP_MODE=standalone`) deployments.
 
-Phases 0–7 and the EduNexa public website/admissions portal are implemented and verified against unit, integration, and PostgreSQL RLS suites; pilot school UAT, legal/privacy sign-off, external security audit, and browser E2E automation remain pre-production gates before live school rollout.
+Phases 0–8 (including the Akai public website/admissions portal, SaaS plan quotas & Razorpay billing, dark mode UI, and Cloudflare Workers web proxy) are implemented and verified against unit, integration, billing, and PostgreSQL RLS suites; pilot school UAT, legal/privacy sign-off, external security audit, and browser E2E automation remain pre-production gates before live school rollout.
 
 ---
 
