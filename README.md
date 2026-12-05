@@ -78,7 +78,7 @@ flowchart LR
 
 ---
 
-## 🌐 EduNexa Public Website & Auth Experience
+## 🌐 Akai Public Website & Auth Experience
 
 - **Smart Root Routing (`/`):** Unauthenticated visitors opening `http://localhost:5173/` are routed to the active school's SSR landing page (`/public` → `/public/demo-school`); authenticated users open the grouped dark-sidebar EduNexa Dashboard.
 - **Public Pages:** `Home`, `About`, `Academics`, `Classes` (student counts, sections, subjects), `Our Teachers` (designation, specialization, qualifications, experience—zero contact PII), `Admissions` (online application form stored in `admission_applications`), `Events`, `News & Notices`, `Gallery`, and `Contact Us` (inquiries stored in `contact_inquiries`).
