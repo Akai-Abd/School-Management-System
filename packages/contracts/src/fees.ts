@@ -63,3 +63,26 @@ export const requestRefundSchema = z.object({
 export const decideRefundSchema = z.object({
   decision: z.enum(['approved', 'rejected']),
 });
+
+export const bulkGenerateInvoicesSchema = z.object({
+  feeStructureId: z.string().uuid(),
+  academicYearId: z.string().uuid(),
+  classId: z.string().uuid().optional(),
+  dueDate: isoDateSchema,
+  discountAmount: z.coerce.number().nonnegative().default(0),
+});
+
+export const sendFeeRemindersSchema = z.object({
+  channel: z.enum(['in_app', 'email', 'sms']).default('email'),
+  includeUpcomingDays: z.coerce.number().int().min(0).max(30).default(0),
+});
+
+export const createFeeOnlineOrderSchema = z.object({
+  amount: z.coerce.number().positive().optional(),
+});
+
+export const verifyFeeOnlinePaymentSchema = z.object({
+  razorpayOrderId: z.string().trim().min(1).max(120),
+  razorpayPaymentId: z.string().trim().min(1).max(120),
+  razorpaySignature: z.string().trim().min(1).max(256),
+});

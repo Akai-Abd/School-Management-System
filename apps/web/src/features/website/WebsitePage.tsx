@@ -48,6 +48,14 @@ export function WebsitePage() {
     queryKey: ['website'],
     queryFn: () => apiFetch<WebsiteResponse>('/api/v1/website'),
   });
+  const yearsQuery = useQuery({
+    queryKey: ['academic', 'years'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/years'),
+  });
+  const classesQuery = useQuery({
+    queryKey: ['academic', 'classes'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; sections: Array<{ id: string; name: string }> }> }>('/api/v1/academic/classes'),
+  });
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['website'] });
   const onErr = (fallback: string) => (e: unknown) => setNotice(e instanceof ApiClientError ? e.message : fallback);
@@ -81,6 +89,20 @@ export function WebsitePage() {
       apiFetch(`/api/v1/website/admissions/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
     onSuccess: async () => { setNotice('Admission application status updated.'); await invalidate(); },
     onError: onErr('Failed to update admission status'),
+  });
+
+  const convertAdmission = useMutation({
+    mutationFn: ({ id, academicYearId, classId, sectionId }: { id: string; academicYearId: string; classId: string; sectionId: string }) =>
+      apiFetch<{ admissionNumber: string }>(`/api/v1/website/admissions/${id}/convert`, {
+        method: 'POST',
+        body: JSON.stringify({ academicYearId, classId, sectionId }),
+      }),
+    onSuccess: async (st) => {
+      setNotice(`Application enrolled as student ${st.admissionNumber}.`);
+      await invalidate();
+      await queryClient.invalidateQueries({ queryKey: ['students'] });
+    },
+    onError: onErr('Failed to convert application to student'),
   });
 
   const updateInquiry = useMutation({
@@ -236,7 +258,7 @@ export function WebsitePage() {
         ) : (
           <div className="table-responsive">
             <table className="table table-sm align-middle mb-0">
-              <thead><tr><th>Student</th><th>Class</th><th>Guardian</th><th>Contact</th><th>Submitted</th><th>Status</th></tr></thead>
+              <thead><tr><th>Student</th><th>Class</th><th>Guardian</th><th>Contact</th><th>Submitted</th><th>Status</th><th>Enroll</th></tr></thead>
               <tbody>
                 {webQuery.data.admissions.map((app) => (
                   <tr key={app.id}>
@@ -250,6 +272,7 @@ export function WebsitePage() {
                         className="form-select form-select-sm"
                         style={{ width: 'auto' }}
                         value={app.status}
+                        disabled={app.status === 'enrolled'}
                         aria-label={`Status for ${app.studentName}`}
                         onChange={(e) => updateAdmission.mutate({ id: app.id, status: e.target.value })}
                       >
@@ -257,7 +280,39 @@ export function WebsitePage() {
                         <option value="reviewed">Reviewed</option>
                         <option value="accepted">Accepted</option>
                         <option value="rejected">Rejected</option>
+                        <option value="enrolled">Enrolled</option>
                       </select>
+                    </td>
+                    <td>
+                      {app.status === 'enrolled' || app.status === 'rejected' ? (
+                        <span className="text-muted small">—</span>
+                      ) : (
+                        <form
+                          className="d-flex gap-1 align-items-center"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const fd = new FormData(e.currentTarget);
+                            const [classId, sectionId] = String(fd.get('classSection') ?? '').split(':');
+                            const academicYearId = String(fd.get('academicYearId') ?? '');
+                            if (!academicYearId || !classId || !sectionId) return;
+                            convertAdmission.mutate({ id: app.id, academicYearId, classId, sectionId });
+                          }}
+                        >
+                          <select name="academicYearId" className="form-select form-select-sm" style={{ width: 'auto' }} required>
+                            <option value="">Year...</option>
+                            {(yearsQuery.data?.items ?? []).map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}
+                          </select>
+                          <select name="classSection" className="form-select form-select-sm" style={{ width: 'auto' }} required>
+                            <option value="">Section...</option>
+                            {(classesQuery.data?.items ?? []).flatMap((c) =>
+                              c.sections.map((s) => <option key={s.id} value={`${c.id}:${s.id}`}>{c.name}-{s.name}</option>),
+                            )}
+                          </select>
+                          <button type="submit" className="btn btn-sm btn-success" disabled={convertAdmission.isPending}>
+                            Enroll
+                          </button>
+                        </form>
+                      )}
                     </td>
                   </tr>
                 ))}

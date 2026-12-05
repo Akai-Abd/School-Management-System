@@ -70,6 +70,14 @@ export function FeesPage() {
     queryKey: ['academic', 'years'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/years'),
   });
+  const feeStructuresQuery = useQuery({
+    queryKey: ['fees', 'structures'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; academicYearId: string; classId: string | null }> }>('/api/v1/fees/fee-structures'),
+  });
+  const classesQuery = useQuery({
+    queryKey: ['academic', 'classes'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/classes'),
+  });
 
   const createFeeType = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
@@ -120,6 +128,29 @@ export function FeesPage() {
     onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Refund decision blocked'),
   });
 
+  const bulkInvoices = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      apiFetch<{ createdCount: number; skippedCount: number }>('/api/v1/fees/invoices/bulk', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: async (res) => {
+      setNotice(`Bulk invoicing complete: ${res.createdCount} created, ${res.skippedCount} skipped.`);
+      await queryClient.invalidateQueries({ queryKey: ['fees'] });
+    },
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Bulk invoicing failed'),
+  });
+
+  const sendReminders = useMutation({
+    mutationFn: (channel: 'in_app' | 'email' | 'sms') =>
+      apiFetch<{ studentsNotified: number; deliveriesQueued: number }>('/api/v1/fees/reminders', {
+        method: 'POST',
+        body: JSON.stringify({ channel, includeUpcomingDays: 3 }),
+      }),
+    onSuccess: (res) => setNotice(`Fee reminders sent for ${res.studentsNotified} student(s) (${res.deliveriesQueued} queued).`),
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Failed to send reminders'),
+  });
+
   if (summaryQuery.isLoading || invoicesQuery.isLoading) return <LoadingState label="Loading fees & billing..." />;
   if (summaryQuery.isError || invoicesQuery.isError) return <ErrorState message="Could not load fee data." />;
 
@@ -127,11 +158,33 @@ export function FeesPage() {
   const students = studentsQuery.data?.items ?? [];
   const years = yearsQuery.data?.items ?? [];
   const feeTypes = feeTypesQuery.data?.items ?? [];
+  const feeStructures = feeStructuresQuery.data?.items ?? [];
+  const classes = classesQuery.data?.items ?? [];
   const invoices = invoicesQuery.data?.items ?? [];
 
   return (
     <div className="d-flex flex-column gap-4">
-      <h1 className="h3 mb-0">Fees & Billing</h1>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h1 className="h3 mb-0">Fees &amp; Billing</h1>
+        <div className="d-flex gap-2">
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-primary"
+            disabled={sendReminders.isPending}
+            onClick={() => sendReminders.mutate('email')}
+          >
+            Send Due Reminders (Email)
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary"
+            disabled={sendReminders.isPending}
+            onClick={() => sendReminders.mutate('sms')}
+          >
+            Send Due Reminders (SMS)
+          </button>
+        </div>
+      </div>
       {notice && <div className="alert alert-info py-2 mb-0">{notice}</div>}
 
       {summary && (
@@ -142,6 +195,55 @@ export function FeesPage() {
           <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Refunded</div><div className="h5 mb-0">{summary.totalRefunded}</div></div></div>
         </div>
       )}
+
+      <form
+        className="card border-0 shadow-sm p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          const classId = String(fd.get('classId') ?? '');
+          bulkInvoices.mutate({
+            feeStructureId: String(fd.get('feeStructureId') ?? ''),
+            academicYearId: String(fd.get('academicYearId') ?? ''),
+            classId: classId || undefined,
+            dueDate: String(fd.get('dueDate') ?? ''),
+            discountAmount: Number(fd.get('discountAmount') ?? 0),
+          });
+        }}
+      >
+        <h2 className="h6 mb-2">Bulk Generate Invoices from Fee Structure</h2>
+        <div className="row g-2 align-items-center">
+          <div className="col-md-3">
+            <select name="feeStructureId" className="form-select form-select-sm" required>
+              <option value="">Fee Structure...</option>
+              {feeStructures.map((fs) => <option key={fs.id} value={fs.id}>{fs.name}</option>)}
+            </select>
+          </div>
+          <div className="col-md-2">
+            <select name="academicYearId" className="form-select form-select-sm" required>
+              <option value="">Academic Year...</option>
+              {years.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}
+            </select>
+          </div>
+          <div className="col-md-2">
+            <select name="classId" className="form-select form-select-sm">
+              <option value="">All / Structure Class</option>
+              {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div className="col-md-2">
+            <input name="dueDate" type="date" className="form-control form-control-sm" required />
+          </div>
+          <div className="col-md-1">
+            <input name="discountAmount" type="number" min="0" step="0.01" defaultValue="0" className="form-control form-control-sm" placeholder="Disc." />
+          </div>
+          <div className="col-md-2">
+            <button type="submit" className="btn btn-sm btn-primary w-100" disabled={bulkInvoices.isPending}>
+              {bulkInvoices.isPending ? 'Generating...' : 'Generate Batch'}
+            </button>
+          </div>
+        </div>
+      </form>
 
       <div className="row g-3">
         <div className="col-lg-4">

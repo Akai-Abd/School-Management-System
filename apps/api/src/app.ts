@@ -25,6 +25,7 @@ import { importsRouter } from './modules/imports/imports.routes.js';
 import { libraryRouter } from './modules/library/library.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
 import { onlineExamsRouter } from './modules/onlineExams/onlineExams.routes.js';
+import { payrollRouter } from './modules/payroll/payroll.routes.js';
 import { platformRouter } from './modules/platform/platform.routes.js';
 import { promotionsRouter } from './modules/promotions/promotions.routes.js';
 import { rbacRouter } from './modules/rbac/rbac.routes.js';
@@ -98,6 +99,7 @@ export function createApp() {
   app.use('/public/assets', express.static(publicAssetsDir, { maxAge: '7d' }));
   app.use('/public', publicWebsiteRouter);
   app.use('/api/v1/staff', staffRouter);
+  app.use('/api/v1/payroll', payrollRouter);
   app.use('/api/v1/students', studentsRouter);
   app.use('/api/v1/imports', importsRouter);
   app.use('/api/v1', rbacRouter);

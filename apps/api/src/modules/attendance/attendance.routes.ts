@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  bulkStaffAttendanceSchema,
   bulkStudentAttendanceSchema,
   correctAttendanceSchema,
   createLeaveRequestSchema,
@@ -7,6 +8,7 @@ import {
 } from '@school-erp/contracts';
 import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
+import { notifyStudentGuardians } from '../../lib/messaging.js';
 import { prisma } from '../../lib/prisma.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
@@ -80,6 +82,22 @@ attendanceRouter.post('/student-bulk', requireCsrf, requirePermission('attendanc
       return session;
     });
 
+    const absentStudentIds = (entries as Array<{ studentId: string; status: string }>)
+      .filter((e) => e.status === 'absent')
+      .map((e) => e.studentId);
+    if (absentStudentIds.length > 0) {
+      await notifyStudentGuardians({
+        schoolId,
+        studentIds: absentStudentIds,
+        category: 'attendance_absent',
+        channel: 'email',
+        buildMessage: (student) => ({
+          title: `Absence Alert: ${student.firstName} ${student.lastName}`,
+          body: `${student.firstName} ${student.lastName} was marked absent on ${attendanceDate}.`,
+        }),
+      }).catch(() => undefined);
+    }
+
     res.status(201).json({ sessionId: result.id, count: entries.length });
   } catch (err) {
     next(err);
@@ -112,6 +130,65 @@ attendanceRouter.patch('/student/:recordId', requireCsrf, requirePermission('att
     });
 
     res.json({ updated: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+attendanceRouter.get('/staff', requirePermission('attendance.view'), async (req, res, next) => {
+  try {
+    const rawDate = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+      ? new Date(req.query.date)
+      : undefined;
+    const items = await req.tenantPrisma!.staffAttendance.findMany({
+      where: rawDate ? { attendanceDate: rawDate } : undefined,
+      orderBy: { attendanceDate: 'desc' },
+      take: 200,
+    });
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+attendanceRouter.post('/staff-bulk', requireCsrf, requirePermission('attendance.create'), validateBody(bulkStaffAttendanceSchema), async (req, res, next) => {
+  try {
+    const schoolId = req.auth!.activeSchoolId!;
+    const dateObj = new Date(req.body.attendanceDate);
+    const entries = req.body.entries as Array<{ staffId: string; status: 'present' | 'absent' | 'late' | 'half_day' | 'excused'; remarks?: string }>;
+    const staffIds = [...new Set(entries.map((e) => e.staffId))];
+
+    const validStaff = await req.tenantPrisma!.staff.findMany({
+      where: { id: { in: staffIds }, deletedAt: null },
+      select: { id: true },
+    });
+    if (validStaff.length !== staffIds.length) {
+      throw Errors.badRequest('One or more staff records were not found in the active school');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      for (const entry of entries) {
+        await tx.staffAttendance.upsert({
+          where: {
+            schoolId_staffId_attendanceDate: {
+              schoolId,
+              staffId: entry.staffId,
+              attendanceDate: dateObj,
+            },
+          },
+          update: { status: entry.status, remarks: entry.remarks },
+          create: {
+            schoolId,
+            staffId: entry.staffId,
+            attendanceDate: dateObj,
+            status: entry.status,
+            remarks: entry.remarks,
+          },
+        });
+      }
+    });
+
+    res.status(201).json({ attendanceDate: req.body.attendanceDate, count: entries.length });
   } catch (err) {
     next(err);
   }
@@ -191,6 +268,65 @@ attendanceRouter.patch('/leaves/:id/review', requireCsrf, requirePermission('att
       },
     });
     res.json({ updated: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+attendanceRouter.get('/staff', requirePermission('attendance.view'), async (req, res, next) => {
+  try {
+    const rawDate = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+      ? new Date(req.query.date)
+      : undefined;
+    const items = await req.tenantPrisma!.staffAttendance.findMany({
+      where: rawDate ? { attendanceDate: rawDate } : undefined,
+      orderBy: { attendanceDate: 'desc' },
+      take: 200,
+    });
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+attendanceRouter.post('/staff-bulk', requireCsrf, requirePermission('attendance.create'), validateBody(bulkStaffAttendanceSchema), async (req, res, next) => {
+  try {
+    const schoolId = req.auth!.activeSchoolId!;
+    const dateObj = new Date(req.body.attendanceDate);
+    const entries = req.body.entries as Array<{ staffId: string; status: 'present' | 'absent' | 'late' | 'half_day' | 'excused'; remarks?: string }>;
+    const staffIds = [...new Set(entries.map((e) => e.staffId))];
+
+    const validStaff = await req.tenantPrisma!.staff.findMany({
+      where: { id: { in: staffIds }, deletedAt: null },
+      select: { id: true },
+    });
+    if (validStaff.length !== staffIds.length) {
+      throw Errors.badRequest('One or more staff records were not found in the active school');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      for (const entry of entries) {
+        await tx.staffAttendance.upsert({
+          where: {
+            schoolId_staffId_attendanceDate: {
+              schoolId,
+              staffId: entry.staffId,
+              attendanceDate: dateObj,
+            },
+          },
+          update: { status: entry.status, remarks: entry.remarks },
+          create: {
+            schoolId,
+            staffId: entry.staffId,
+            attendanceDate: dateObj,
+            status: entry.status,
+            remarks: entry.remarks,
+          },
+        });
+      }
+    });
+
+    res.status(201).json({ attendanceDate: req.body.attendanceDate, count: entries.length });
   } catch (err) {
     next(err);
   }

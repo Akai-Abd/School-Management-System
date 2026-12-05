@@ -4,14 +4,18 @@ import {
   admitStudentSchema,
   apiErrorSchema,
   authMeResponseSchema,
+  bulkGenerateInvoicesSchema,
+  bulkStaffAttendanceSchema,
   bulkStudentAttendanceSchema,
   collectPaymentSchema,
+  convertAdmissionSchema,
   createAccountSchema,
   createAcademicTermSchema,
   createAcademicYearSchema,
   createBookSchema,
   createClassSchema,
   createExamSchema,
+  createFeeOnlineOrderSchema,
   createFeeTypeSchema,
   createHomeworkSchema,
   createHostelSchema,
@@ -25,7 +29,12 @@ import {
   createStaffSchema,
   createSubjectSchema,
   createTimetableEntrySchema,
+  generatePayrollRunSchema,
+  postPayrollRunSchema,
+  sendFeeRemindersSchema,
+  upsertSalaryStructureSchema,
   upsertWebsitePageSchema,
+  verifyFeeOnlinePaymentSchema,
   fileRecordSchema,
   forgotPasswordSchema,
   importCsvRequestSchema,
@@ -618,6 +627,148 @@ export function buildOpenApiDocument() {
     responses: {
       200: { description: 'Binary file or signed URL', content: { 'application/json': { schema: fileRecordSchema } } },
     },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/fees/invoices/bulk',
+    tags: ['Fees'],
+    summary: 'Bulk generate invoices from a fee structure',
+    security: [{ sessionCookie: [] }],
+    request: { body: { content: { 'application/json': { schema: bulkGenerateInvoicesSchema } } } },
+    responses: { 201: { description: 'Invoices generated' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/fees/reminders',
+    tags: ['Fees'],
+    summary: 'Send automated reminders for due/overdue invoices',
+    security: [{ sessionCookie: [] }],
+    request: { body: { content: { 'application/json': { schema: sendFeeRemindersSchema } } } },
+    responses: { 200: { description: 'Reminders queued' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/fees/invoices/{id}/online-order',
+    tags: ['Fees'],
+    summary: 'Create online payment order for an invoice',
+    security: [{ sessionCookie: [] }],
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+      body: { content: { 'application/json': { schema: createFeeOnlineOrderSchema } } },
+    },
+    responses: { 201: { description: 'Order created' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/fees/invoices/{id}/verify-online',
+    tags: ['Fees'],
+    summary: 'Verify Razorpay payment signature and record invoice payment',
+    security: [{ sessionCookie: [] }],
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+      body: { content: { 'application/json': { schema: verifyFeeOnlinePaymentSchema } } },
+    },
+    responses: { 201: { description: 'Payment recorded' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/website/admissions/{id}/convert',
+    tags: ['Website'],
+    summary: 'Convert admission application into an enrolled student',
+    security: [{ sessionCookie: [] }],
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+      body: { content: { 'application/json': { schema: convertAdmissionSchema } } },
+    },
+    responses: { 201: { description: 'Student enrolled' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/attendance/staff',
+    tags: ['Attendance'],
+    summary: 'List staff attendance records',
+    security: [{ sessionCookie: [] }],
+    responses: { 200: { description: 'Staff attendance list' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/attendance/staff-bulk',
+    tags: ['Attendance'],
+    summary: 'Mark bulk staff attendance',
+    security: [{ sessionCookie: [] }],
+    request: { body: { content: { 'application/json': { schema: bulkStaffAttendanceSchema } } } },
+    responses: { 201: { description: 'Staff attendance recorded' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/payroll/structures',
+    tags: ['Payroll'],
+    summary: 'List staff salary structures',
+    security: [{ sessionCookie: [] }],
+    responses: { 200: { description: 'Salary structures' } },
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: '/api/v1/payroll/structures/{staffId}',
+    tags: ['Payroll'],
+    summary: 'Upsert staff salary structure',
+    security: [{ sessionCookie: [] }],
+    request: {
+      params: z.object({ staffId: z.string().uuid() }),
+      body: { content: { 'application/json': { schema: upsertSalaryStructureSchema } } },
+    },
+    responses: { 200: { description: 'Salary structure saved' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/payroll/runs',
+    tags: ['Payroll'],
+    summary: 'List monthly payroll runs',
+    security: [{ sessionCookie: [] }],
+    responses: { 200: { description: 'Payroll runs' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/payroll/runs',
+    tags: ['Payroll'],
+    summary: 'Generate monthly payroll run from salary structures and attendance',
+    security: [{ sessionCookie: [] }],
+    request: { body: { content: { 'application/json': { schema: generatePayrollRunSchema } } } },
+    responses: { 201: { description: 'Payroll run generated' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/payroll/runs/{id}/post',
+    tags: ['Payroll'],
+    summary: 'Post payroll run to double-entry accounting',
+    security: [{ sessionCookie: [] }],
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+      body: { content: { 'application/json': { schema: postPayrollRunSchema } } },
+    },
+    responses: { 200: { description: 'Payroll run posted' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/payroll/payslips/{id}.pdf',
+    tags: ['Payroll'],
+    summary: 'Download staff payslip PDF',
+    security: [{ sessionCookie: [] }],
+    request: { params: z.object({ id: z.string().uuid() }) },
+    responses: { 200: { description: 'PDF payslip' } },
   });
 
   const generator = new OpenApiGeneratorV31(registry.definitions);

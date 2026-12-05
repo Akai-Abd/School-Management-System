@@ -1,15 +1,22 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import {
+  bulkGenerateInvoicesSchema,
   collectPaymentSchema,
+  createFeeOnlineOrderSchema,
   createFeeStructureSchema,
   createFeeTypeSchema,
   createInvoiceSchema,
   decideRefundSchema,
   requestRefundSchema,
+  sendFeeRemindersSchema,
+  verifyFeeOnlinePaymentSchema,
 } from '@school-erp/contracts';
+import type { Request } from 'express';
+import { env } from '../../config/env.js';
 import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
+import { notifyStudentGuardians } from '../../lib/messaging.js';
 import { buildReceiptPdf } from '../../lib/pdf.js';
 import { nextDocumentNumber, prisma } from '../../lib/prisma.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
@@ -45,6 +52,37 @@ export function validatePaymentAllocation(
 export function assertDifferentApprover(requestedByUserId: string, approverUserId: string): void {
   if (requestedByUserId === approverUserId) {
     throw Errors.forbidden('Maker-checker policy: requester cannot approve their own request');
+  }
+}
+
+export function verifyRazorpayPaymentSignature(
+  orderId: string,
+  paymentId: string,
+  signature: string,
+  secret: string,
+): boolean {
+  if (!orderId || !paymentId || !signature || !secret) return false;
+  const expected = crypto.createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex');
+  const sigBuf = Buffer.from(signature, 'utf8');
+  const expBuf = Buffer.from(expected, 'utf8');
+  return sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+}
+
+async function assertInvoicePayAccess(req: Request, studentId: string): Promise<void> {
+  if (req.auth!.permissions.has('fees.create')) return;
+  const userId = req.auth!.userId;
+  const [guardianLink, ownStudent] = await Promise.all([
+    req.tenantPrisma!.studentGuardian.findFirst({
+      where: { studentId, guardian: { userId, deletedAt: null } },
+      select: { studentId: true },
+    }),
+    req.tenantPrisma!.student.findFirst({
+      where: { id: studentId, userId, deletedAt: null },
+      select: { id: true },
+    }),
+  ]);
+  if (!guardianLink && !ownStudent) {
+    throw Errors.forbidden('You do not have permission to pay this invoice');
   }
 }
 
@@ -511,6 +549,263 @@ feesRouter.get('/summary', requirePermission('fees.view'), async (req, res, next
     );
 
     res.json({ totalInvoiced, totalCollected, totalRefunded, totalOutstanding });
+  } catch (err) {
+    next(err);
+  }
+});
+
+feesRouter.post('/invoices/bulk', requireCsrf, requirePermission('fees.create'), validateBody(bulkGenerateInvoicesSchema), async (req, res, next) => {
+  try {
+    const schoolId = req.auth!.activeSchoolId!;
+    const { feeStructureId, academicYearId, classId, dueDate, discountAmount } = req.body;
+
+    const structure = await req.tenantPrisma!.feeStructure.findFirst({
+      where: { id: feeStructureId, academicYearId },
+      include: { items: { include: { feeType: true } } },
+    });
+    if (!structure) throw Errors.notFound('Fee structure not found for selected academic year');
+
+    const totalAmount = structure.items.reduce((sum, it) => sum + Number(it.amount), 0);
+    if (discountAmount > totalAmount) {
+      throw Errors.badRequest('Discount cannot exceed fee structure total');
+    }
+
+    const targetClassId = classId ?? structure.classId ?? undefined;
+    const enrollments = await req.tenantPrisma!.studentEnrollment.findMany({
+      where: {
+        academicYearId,
+        status: 'active',
+        ...(targetClassId ? { classId: targetClassId } : {}),
+      },
+      select: { studentId: true },
+    });
+
+    const studentIds = [...new Set(enrollments.map((e) => e.studentId))];
+    if (studentIds.length === 0) {
+      return res.status(201).json({ createdCount: 0, skippedCount: 0 });
+    }
+
+    const dueDateObj = new Date(dueDate);
+    const existingInvoices = await req.tenantPrisma!.invoice.findMany({
+      where: {
+        academicYearId,
+        dueDate: dueDateObj,
+        studentId: { in: studentIds },
+        status: { not: 'cancelled' },
+      },
+      select: { studentId: true, items: { select: { description: true } } },
+    });
+    const alreadyBilled = new Set(
+      existingInvoices
+        .filter((inv) => inv.items.some((it) => it.description.startsWith(`${structure.name}:`)))
+        .map((inv) => inv.studentId),
+    );
+    const toBill = studentIds.filter((id) => !alreadyBilled.has(id));
+
+    await prisma.$transaction(async (tx) => {
+      for (const studentId of toBill) {
+        const invoiceNumber = await nextDocumentNumber(tx, schoolId, 'invoice');
+        const invoice = await tx.invoice.create({
+          data: {
+            schoolId,
+            studentId,
+            academicYearId,
+            invoiceNumber,
+            dueDate: dueDateObj,
+            totalAmount,
+            discountAmount,
+            status: computeInvoiceStatus(totalAmount, discountAmount, 0),
+            items: {
+              create: structure.items.map((it) => ({
+                feeTypeId: it.feeTypeId,
+                description: `${structure.name}: ${it.feeType.name}`,
+                amount: it.amount,
+              })),
+            },
+          },
+        });
+        await tx.financialEvent.create({
+          data: {
+            schoolId,
+            eventType: 'invoice.created',
+            entityType: 'invoice',
+            entityId: invoice.id,
+            amount: totalAmount - discountAmount,
+            payload: { invoiceNumber, bulk: true, feeStructureId },
+            actorUserId: req.auth!.userId,
+          },
+        });
+      }
+    });
+
+    res.status(201).json({ createdCount: toBill.length, skippedCount: studentIds.length - toBill.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+feesRouter.post('/reminders', requireCsrf, requirePermission('fees.create'), validateBody(sendFeeRemindersSchema), async (req, res, next) => {
+  try {
+    const schoolId = req.auth!.activeSchoolId!;
+    const cutoff = new Date(Date.now() + Number(req.body.includeUpcomingDays) * 86_400_000);
+    const dueInvoices = await req.tenantPrisma!.invoice.findMany({
+      where: {
+        status: { in: ['unpaid', 'partial'] },
+        dueDate: { lte: cutoff },
+      },
+      orderBy: { dueDate: 'asc' },
+    });
+
+    const byStudent = new Map<string, { count: number; totalRemaining: number; earliestDue: Date }>();
+    for (const inv of dueInvoices) {
+      const rem = Math.max(0, Number(inv.totalAmount) - Number(inv.discountAmount) - Number(inv.paidAmount));
+      if (rem <= 0) continue;
+      const curr = byStudent.get(inv.studentId) ?? { count: 0, totalRemaining: 0, earliestDue: inv.dueDate };
+      curr.count += 1;
+      curr.totalRemaining += rem;
+      if (inv.dueDate < curr.earliestDue) curr.earliestDue = inv.dueDate;
+      byStudent.set(inv.studentId, curr);
+    }
+
+    const result = await notifyStudentGuardians({
+      schoolId,
+      studentIds: [...byStudent.keys()],
+      category: 'fee_due',
+      channel: req.body.channel,
+      buildMessage: (student) => {
+        const info = byStudent.get(student.id)!;
+        return {
+          title: `Fee Reminder: ${student.firstName} ${student.lastName}`,
+          body: `${info.count} invoice(s) totaling ${info.totalRemaining.toFixed(2)} due by ${info.earliestDue.toISOString().slice(0, 10)}.`,
+        };
+      },
+    });
+
+    res.json({ studentsNotified: byStudent.size, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+feesRouter.post('/invoices/:id/online-order', requireCsrf, validateBody(createFeeOnlineOrderSchema), async (req, res, next) => {
+  try {
+    const schoolId = req.auth!.activeSchoolId!;
+    const invoice = await req.tenantPrisma!.invoice.findFirst({ where: { id: req.params.id } });
+    if (!invoice) throw Errors.notFound('Invoice not found');
+    await assertInvoicePayAccess(req, invoice.studentId);
+
+    const remaining = Math.max(0, Number(invoice.totalAmount) - Number(invoice.discountAmount) - Number(invoice.paidAmount));
+    if (remaining <= 0 || invoice.status === 'paid' || invoice.status === 'cancelled') {
+      throw Errors.badRequest('Invoice has no payable balance');
+    }
+
+    const amount = req.body.amount ? Math.min(Number(req.body.amount), remaining) : remaining;
+    if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+      throw Errors.badRequest('Online fee gateway is not configured (set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET)');
+    }
+
+    const school = await prisma.school.findUnique({ where: { id: schoolId }, select: { currency: true } });
+    const currency = school?.currency ?? 'INR';
+    const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
+    const rzRes = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        amount: Math.round(amount * 100),
+        currency,
+        receipt: invoice.invoiceNumber,
+        notes: { schoolId, invoiceId: invoice.id, studentId: invoice.studentId },
+      }),
+    });
+    const orderData = (await rzRes.json()) as { id?: string; error?: { description?: string } };
+    if (!rzRes.ok || !orderData.id) {
+      throw Errors.badRequest(orderData.error?.description ?? `Razorpay order creation failed (${rzRes.status})`);
+    }
+
+    res.status(201).json({
+      orderId: orderData.id,
+      keyId: env.RAZORPAY_KEY_ID,
+      amount,
+      amountPaise: Math.round(amount * 100),
+      currency,
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+feesRouter.post('/invoices/:id/verify-online', requireCsrf, validateBody(verifyFeeOnlinePaymentSchema), async (req, res, next) => {
+  try {
+    const schoolId = req.auth!.activeSchoolId!;
+    const invoice = await req.tenantPrisma!.invoice.findFirst({ where: { id: req.params.id } });
+    if (!invoice) throw Errors.notFound('Invoice not found');
+    await assertInvoicePayAccess(req, invoice.studentId);
+
+    if (!env.RAZORPAY_KEY_SECRET) {
+      throw Errors.badRequest('RAZORPAY_KEY_SECRET is not configured');
+    }
+    const isValid = verifyRazorpayPaymentSignature(
+      req.body.razorpayOrderId,
+      req.body.razorpayPaymentId,
+      req.body.razorpaySignature,
+      env.RAZORPAY_KEY_SECRET,
+    );
+    if (!isValid) throw Errors.unauthorized('Invalid online payment signature');
+
+    const existing = await req.tenantPrisma!.payment.findFirst({
+      where: { referenceNo: req.body.razorpayPaymentId },
+    });
+    if (existing) {
+      return res.json({ payment: existing, duplicate: true });
+    }
+
+    const remaining = Math.max(0, Number(invoice.totalAmount) - Number(invoice.discountAmount) - Number(invoice.paidAmount));
+    if (remaining <= 0) throw Errors.badRequest('Invoice is already fully paid');
+
+    const payment = await prisma.$transaction(async (tx) => {
+      const receiptNumber = await nextDocumentNumber(tx, schoolId, 'receipt');
+      const created = await tx.payment.create({
+        data: {
+          schoolId,
+          studentId: invoice.studentId,
+          receiptNumber,
+          paymentDate: new Date(),
+          amount: remaining,
+          mode: 'upi',
+          referenceNo: req.body.razorpayPaymentId,
+          instrumentStatus: 'cleared',
+          createdByUserId: req.auth!.userId,
+        },
+      });
+      await tx.paymentAllocation.create({
+        data: { schoolId, paymentId: created.id, invoiceId: invoice.id, amount: remaining },
+      });
+      const newPaid = Number(invoice.paidAmount) + remaining;
+      await tx.invoice.update({
+        where: { id: invoice.id },
+        data: {
+          paidAmount: newPaid,
+          status: computeInvoiceStatus(Number(invoice.totalAmount), Number(invoice.discountAmount), newPaid),
+          version: { increment: 1 },
+        },
+      });
+      await tx.financialEvent.create({
+        data: {
+          schoolId,
+          eventType: 'payment.collected',
+          entityType: 'payment',
+          entityId: created.id,
+          amount: remaining,
+          payload: { receiptNumber, mode: 'online', orderId: req.body.razorpayOrderId },
+          actorUserId: req.auth!.userId,
+        },
+      });
+      return created;
+    });
+
+    res.status(201).json({ payment });
   } catch (err) {
     next(err);
   }

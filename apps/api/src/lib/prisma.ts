@@ -96,6 +96,9 @@ const TENANT_SCOPED_MODELS = new Set([
   'WebsiteEvent',
   'AdmissionApplication',
   'ContactInquiry',
+  'StaffSalaryStructure',
+  'PayrollRun',
+  'Payslip',
 ]);
 
 /**

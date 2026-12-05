@@ -2,6 +2,7 @@ import express, { Router, type Request } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import {
+  convertAdmissionSchema,
   createAdmissionApplicationSchema,
   createContactInquirySchema,
   createWebsiteAnnouncementSchema,
@@ -12,8 +13,10 @@ import {
   upsertWebsiteSettingSchema,
 } from '@school-erp/contracts';
 import { env } from '../../config/env.js';
+import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
-import { prisma } from '../../lib/prisma.js';
+import { nextDocumentNumber, prisma } from '../../lib/prisma.js';
+import { assertSchoolQuota } from '../../lib/subscription.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
 import { escapeHtml, renderPublicSchoolSite, sanitizeRichHtml } from './website.template.js';
@@ -167,6 +170,112 @@ websiteAdminRouter.patch('/admissions/:id', requireCsrf, requirePermission('webs
       data: { status: req.body.status },
     });
     res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+export function splitStudentName(fullName: string): { firstName: string; lastName: string } {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) {
+    return { firstName: parts[0] ?? 'Student', lastName: '-' };
+  }
+  return { firstName: parts.slice(0, -1).join(' '), lastName: parts[parts.length - 1]! };
+}
+
+websiteAdminRouter.post('/admissions/:id/convert', requireCsrf, requirePermission('students.create'), validateBody(convertAdmissionSchema), async (req, res, next) => {
+  try {
+    const schoolId = req.auth!.activeSchoolId!;
+    const idParsed = uuidParamSchema.safeParse(req.params.id);
+    if (!idParsed.success) throw Errors.badRequest('Invalid application ID');
+
+    const application = await req.tenantPrisma!.admissionApplication.findFirst({ where: { id: idParsed.data } });
+    if (!application) throw Errors.notFound('Admission application not found');
+    if (application.status === 'enrolled') throw Errors.conflict('Application has already been converted to a student');
+    if (application.status === 'rejected') throw Errors.badRequest('Cannot convert a rejected application');
+
+    const { academicYearId, classId, sectionId, rollNumber } = req.body;
+    const [year, section, classSubjects] = await Promise.all([
+      req.tenantPrisma!.academicYear.findFirst({ where: { id: academicYearId, deletedAt: null } }),
+      req.tenantPrisma!.section.findFirst({ where: { id: sectionId, classId, deletedAt: null } }),
+      req.tenantPrisma!.classSubject.findMany({ where: { academicYearId, classId, isMandatory: true } }),
+    ]);
+    if (!year) throw Errors.badRequest('Academic year not found');
+    if (!section) throw Errors.badRequest('Section does not belong to the selected class');
+
+    const { firstName, lastName } = splitStudentName(application.studentName);
+    const gender = application.gender && application.gender.trim().length > 0 ? application.gender : 'other';
+
+    const result = await prisma.$transaction(async (tx) => {
+      await assertSchoolQuota(tx, schoolId, 'students', 1);
+      const admissionNumber = await nextDocumentNumber(tx, schoolId, 'admission');
+      const student = await tx.student.create({
+        data: {
+          schoolId,
+          admissionNumber,
+          firstName,
+          lastName,
+          dateOfBirth: application.dateOfBirth,
+          gender,
+        },
+      });
+      const guardian = await tx.guardian.create({
+        data: {
+          schoolId,
+          fullName: application.guardianName,
+          phone: application.phone,
+          email: application.email,
+          address: application.address,
+        },
+      });
+      await tx.studentGuardian.create({
+        data: {
+          schoolId,
+          studentId: student.id,
+          guardianId: guardian.id,
+          relationship: 'Parent',
+          isPrimary: true,
+          isEmergencyContact: true,
+        },
+      });
+      const enrollment = await tx.studentEnrollment.create({
+        data: {
+          schoolId,
+          studentId: student.id,
+          academicYearId,
+          classId,
+          sectionId,
+          rollNumber,
+        },
+      });
+      if (classSubjects.length > 0) {
+        await tx.studentSubject.createMany({
+          data: classSubjects.map((cs) => ({
+            schoolId,
+            enrollmentId: enrollment.id,
+            subjectId: cs.subjectId,
+          })),
+        });
+      }
+      await tx.admissionApplication.update({
+        where: { id: application.id },
+        data: { status: 'enrolled' },
+      });
+      return student;
+    });
+
+    await recordAuditLog({
+      schoolId,
+      actorUserId: req.auth!.userId,
+      action: 'admission.converted',
+      entityType: 'student',
+      entityId: result.id,
+      metadata: { applicationId: application.id, admissionNumber: result.admissionNumber },
+      ipAddress: req.ip,
+      requestId: req.requestId,
+    });
+
+    res.status(201).json(result);
   } catch (err) {
     next(err);
   }

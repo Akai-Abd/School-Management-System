@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { Router } from 'express';
 import { addExamSubjectSchema, createExamSchema, enterMarksSchema } from '@school-erp/contracts';
 import { recordAuditLog } from '../../lib/audit.js';
@@ -195,39 +196,31 @@ examsRouter.post('/:examId/publish', requireCsrf, requirePermission('exams.publi
   }
 });
 
-examsRouter.get('/report-card/:studentId', requirePermission('exams.view'), async (req, res, next) => {
-  try {
-    const studentId = req.params.studentId;
-    if (!studentId) throw Errors.badRequest('Student ID is required');
-    const student = await req.tenantPrisma!.student.findFirst({ where: { id: studentId, deletedAt: null } });
-    if (!student) throw Errors.notFound('Student not found');
-
-    const marks = await req.tenantPrisma!.mark.findMany({
-      where: { studentId: student.id, examSubject: { exam: { isPublished: true } } },
-      include: { examSubject: { include: { exam: true } } },
-    });
-
-    res.json({
-      student: { id: student.id, admissionNumber: student.admissionNumber, name: `${student.firstName} ${student.lastName}` },
-      results: marks.map((m) => ({
-        examName: m.examSubject.exam.name,
-        subjectId: m.examSubject.subjectId,
-        status: m.status,
-        marksObtained: m.marksObtained,
-        maxMarks: m.examSubject.maxMarks,
-        passingMarks: m.examSubject.passingMarks,
-      })),
-    });
-  } catch (err) {
-    next(err);
+async function assertStudentReportAccess(req: Request, studentId: string): Promise<void> {
+  const isStaffReader = req.auth!.permissions.has('exams.update') || req.auth!.roles.includes('school_admin') || req.auth!.roles.includes('teacher');
+  if (isStaffReader) return;
+  const userId = req.auth!.userId;
+  const [guardianLink, ownStudent] = await Promise.all([
+    req.tenantPrisma!.studentGuardian.findFirst({
+      where: { studentId, guardian: { userId, deletedAt: null } },
+      select: { studentId: true },
+    }),
+    req.tenantPrisma!.student.findFirst({
+      where: { id: studentId, userId, deletedAt: null },
+      select: { id: true },
+    }),
+  ]);
+  if (!guardianLink && !ownStudent) {
+    throw Errors.forbidden('You can only access report cards for linked students');
   }
-});
+}
 
 examsRouter.get('/report-card/:studentId.pdf', requirePermission('exams.view'), async (req, res, next) => {
   try {
     const schoolId = req.auth!.activeSchoolId!;
     const studentId = req.params.studentId;
     if (!studentId) throw Errors.badRequest('Student ID is required');
+    await assertStudentReportAccess(req, studentId);
     const student = await req.tenantPrisma!.student.findFirst({ where: { id: studentId, deletedAt: null } });
     if (!student) throw Errors.notFound('Student not found');
 
@@ -258,6 +251,35 @@ examsRouter.get('/report-card/:studentId.pdf', requirePermission('exams.view'), 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="report-card-${student.admissionNumber}.pdf"`);
     res.send(pdf);
+  } catch (err) {
+    next(err);
+  }
+});
+
+examsRouter.get('/report-card/:studentId', requirePermission('exams.view'), async (req, res, next) => {
+  try {
+    const studentId = req.params.studentId;
+    if (!studentId) throw Errors.badRequest('Student ID is required');
+    await assertStudentReportAccess(req, studentId);
+    const student = await req.tenantPrisma!.student.findFirst({ where: { id: studentId, deletedAt: null } });
+    if (!student) throw Errors.notFound('Student not found');
+
+    const marks = await req.tenantPrisma!.mark.findMany({
+      where: { studentId: student.id, examSubject: { exam: { isPublished: true } } },
+      include: { examSubject: { include: { exam: true } } },
+    });
+
+    res.json({
+      student: { id: student.id, admissionNumber: student.admissionNumber, name: `${student.firstName} ${student.lastName}` },
+      results: marks.map((m) => ({
+        examName: m.examSubject.exam.name,
+        subjectId: m.examSubject.subjectId,
+        status: m.status,
+        marksObtained: m.marksObtained,
+        maxMarks: m.examSubject.maxMarks,
+        passingMarks: m.examSubject.passingMarks,
+      })),
+    });
   } catch (err) {
     next(err);
   }

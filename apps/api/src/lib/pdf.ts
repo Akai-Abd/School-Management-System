@@ -76,3 +76,31 @@ export function buildReportCardPdf(input: {
     }
   });
 }
+
+export function buildPayslipPdf(input: {
+  schoolName: string;
+  month: string;
+  employeeCode: string;
+  staffName: string;
+  basicPay: string;
+  allowances: string;
+  deductions: string;
+  netPay: string;
+  presentDays: number;
+  absentDays: number;
+}): Promise<Buffer> {
+  return renderPdf((doc) => {
+    doc.fontSize(18).text(input.schoolName, { align: 'center' });
+    doc.fontSize(12).text(`Staff Payslip — ${input.month}`, { align: 'center' });
+    doc.moveDown();
+    doc.fontSize(10);
+    doc.text(`Employee: ${input.staffName} (${input.employeeCode})`);
+    doc.text(`Attendance: ${input.presentDays} present / ${input.absentDays} absent days`);
+    doc.moveDown();
+    doc.text(`Basic Pay: ${input.basicPay}`);
+    doc.text(`Allowances: ${input.allowances}`);
+    doc.text(`Deductions: ${input.deductions}`);
+    doc.moveDown();
+    doc.fontSize(12).text(`Net Pay: ${input.netPay}`);
+  });
+}

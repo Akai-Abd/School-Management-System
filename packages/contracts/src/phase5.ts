@@ -95,7 +95,14 @@ export const createAdmissionApplicationSchema = z.object({
 });
 
 export const updateAdmissionStatusSchema = z.object({
-  status: z.enum(['pending', 'reviewed', 'accepted', 'rejected']),
+  status: z.enum(['pending', 'reviewed', 'accepted', 'rejected', 'enrolled']),
+});
+
+export const convertAdmissionSchema = z.object({
+  academicYearId: z.string().uuid(),
+  classId: z.string().uuid(),
+  sectionId: z.string().uuid(),
+  rollNumber: z.string().trim().max(20).optional(),
 });
 
 export const createContactInquirySchema = z.object({

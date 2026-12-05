@@ -97,7 +97,7 @@ meRouter.get('/portal', async (req, res, next) => {
 
     const canViewFees = !isStudentOnly || Boolean(settings?.studentFeeViewEnabled);
 
-    const [students, attendances, marks, invoices] = await Promise.all([
+    const [students, attendances, marks, invoices, subjects, staffList] = await Promise.all([
       req.tenantPrisma!.student.findMany({
         where: { id: { in: studentIds }, deletedAt: null },
         include: {
@@ -113,9 +113,35 @@ meRouter.get('/portal', async (req, res, next) => {
         include: { examSubject: { include: { exam: true } } },
       }),
       canViewFees
-        ? req.tenantPrisma!.invoice.findMany({ where: { studentId: { in: studentIds } } })
+        ? req.tenantPrisma!.invoice.findMany({
+            where: { studentId: { in: studentIds } },
+            include: { items: true },
+            orderBy: { dueDate: 'desc' },
+          })
         : Promise.resolve([]),
+      req.tenantPrisma!.subject.findMany({ select: { id: true, name: true } }),
+      req.tenantPrisma!.staff.findMany({ select: { id: true, fullName: true } }),
     ]);
+
+    const sectionIds = [...new Set(students.flatMap((st) => st.enrollments.map((e) => e.sectionId)))];
+    const [homeworks, timetableEntries] = sectionIds.length
+      ? await Promise.all([
+          req.tenantPrisma!.homework.findMany({
+            where: { sectionId: { in: sectionIds } },
+            include: { submissions: { where: { studentId: { in: studentIds } } } },
+            orderBy: { dueDate: 'desc' },
+            take: 50,
+          }),
+          req.tenantPrisma!.timetableEntry.findMany({
+            where: { sectionId: { in: sectionIds } },
+            include: { period: true, classroom: true },
+            orderBy: [{ dayOfWeek: 'asc' }, { period: { periodNumber: 'asc' } }],
+          }),
+        ])
+      : [[], []];
+
+    const subjectById = new Map(subjects.map((s) => [s.id, s.name]));
+    const staffById = new Map(staffList.map((s) => [s.id, s.fullName]));
 
     return res.json({
       students: students.map((st) => {
@@ -123,6 +149,13 @@ meRouter.get('/portal', async (req, res, next) => {
         const present = stAtt.filter((a) => a.status === 'present' || a.status === 'late').length;
         const stMarks = marks.filter((m) => m.studentId === st.id);
         const stInvoices = invoices.filter((i) => i.studentId === st.id);
+        const activeSectionId = st.enrollments[0]?.sectionId;
+        const stHomework = activeSectionId
+          ? homeworks.filter((h) => h.sectionId === activeSectionId)
+          : [];
+        const stTimetable = activeSectionId
+          ? timetableEntries.filter((t) => t.sectionId === activeSectionId)
+          : [];
 
         return {
           id: st.id,
@@ -133,12 +166,48 @@ meRouter.get('/portal', async (req, res, next) => {
             : '—',
           attendanceSummary: { total: stAtt.length, present },
           publishedResultsCount: stMarks.length,
+          examResults: stMarks.map((m) => ({
+            examName: m.examSubject.exam.name,
+            subjectName: subjectById.get(m.examSubject.subjectId) ?? m.examSubject.subjectId,
+            status: m.status,
+            marksObtained: m.marksObtained ? Number(m.marksObtained) : null,
+            maxMarks: Number(m.examSubject.maxMarks),
+            passingMarks: Number(m.examSubject.passingMarks),
+          })),
           invoices: stInvoices.map((inv) => ({
             id: inv.id,
             invoiceNumber: inv.invoiceNumber,
-            totalAmount: inv.totalAmount,
-            paidAmount: inv.paidAmount,
+            dueDate: inv.dueDate,
+            totalAmount: Number(inv.totalAmount),
+            discountAmount: Number(inv.discountAmount),
+            paidAmount: Number(inv.paidAmount),
             status: inv.status,
+            items: inv.items.map((it) => ({
+              description: it.description,
+              amount: Number(it.amount),
+            })),
+          })),
+          homework: stHomework.map((hw) => {
+            const sub = hw.submissions.find((s) => s.studentId === st.id);
+            return {
+              id: hw.id,
+              title: hw.title,
+              description: hw.description,
+              subjectName: subjectById.get(hw.subjectId) ?? hw.subjectId,
+              dueDate: hw.dueDate,
+              maxMarks: hw.maxMarks ? Number(hw.maxMarks) : null,
+              submitted: Boolean(sub),
+              marksAwarded: sub?.marksAwarded ? Number(sub.marksAwarded) : null,
+            };
+          }),
+          timetable: stTimetable.map((t) => ({
+            dayOfWeek: t.dayOfWeek,
+            periodName: t.period.name,
+            startTime: t.period.startTime,
+            endTime: t.period.endTime,
+            subjectName: subjectById.get(t.subjectId) ?? t.subjectId,
+            teacherName: staffById.get(t.staffId) ?? '',
+            classroomName: t.classroom?.name ?? '',
           })),
         };
       }),

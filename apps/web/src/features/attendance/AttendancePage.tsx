@@ -45,9 +45,30 @@ export function AttendancePage() {
     queryKey: ['attendance', 'summary'],
     queryFn: () => apiFetch<{ items: SummaryItem[] }>('/api/v1/attendance/summary'),
   });
+  const staffQuery = useQuery({
+    queryKey: ['staff', 'att'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; employeeCode: string; fullName: string }> }>('/api/v1/staff?limit=100'),
+  });
+  const staffAttendanceQuery = useQuery({
+    queryKey: ['attendance', 'staff', date],
+    queryFn: () => apiFetch<{ items: Array<{ staffId: string; status: string }> }>(`/api/v1/attendance/staff?date=${date}`),
+  });
   const leavesQuery = useQuery({
     queryKey: ['attendance', 'leaves'],
     queryFn: () => apiFetch<{ items: LeaveItem[] }>('/api/v1/attendance/leaves'),
+  });
+
+  const markStaffBulk = useMutation({
+    mutationFn: (entries: Array<{ staffId: string; status: 'present' | 'absent' | 'late' }>) =>
+      apiFetch('/api/v1/attendance/staff-bulk', {
+        method: 'POST',
+        body: JSON.stringify({ attendanceDate: date, entries }),
+      }),
+    onSuccess: async () => {
+      setNotice('Staff attendance saved.');
+      await queryClient.invalidateQueries({ queryKey: ['attendance', 'staff'] });
+    },
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Failed to save staff attendance'),
   });
 
   const markBulk = useMutation({
@@ -145,6 +166,59 @@ export function AttendancePage() {
                         className="btn btn-xs btn-outline-danger btn-sm py-0"
                         disabled={!yearId || !sectionId}
                         onClick={() => markBulk.mutate([{ studentId: s.id, status: 'absent' }])}
+                      >
+                        Absent
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="card border-0 shadow-sm p-3">
+        <div className="d-flex justify-content-between align-items-center mb-3">
+          <h2 className="h5 mb-0">Staff Attendance ({date})</h2>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={!(staffQuery.data?.items.length) || markStaffBulk.isPending}
+            onClick={() =>
+              markStaffBulk.mutate((staffQuery.data?.items ?? []).map((st) => ({ staffId: st.id, status: 'present' })))
+            }
+          >
+            Mark All Staff Present
+          </button>
+        </div>
+        {!(staffQuery.data?.items.length) ? (
+          <EmptyState title="No Staff" description="Register staff records to mark staff attendance." />
+        ) : (
+          <table className="table table-sm mb-0">
+            <thead>
+              <tr><th>Code</th><th>Staff Member</th><th>Status ({date})</th><th>Quick Action</th></tr>
+            </thead>
+            <tbody>
+              {(staffQuery.data?.items ?? []).map((st) => {
+                const status = (staffAttendanceQuery.data?.items ?? []).find((a) => a.staffId === st.id)?.status;
+                return (
+                  <tr key={st.id}>
+                    <td><code>{st.employeeCode}</code></td>
+                    <td>{st.fullName}</td>
+                    <td><span className="badge text-bg-secondary">{status ?? 'unmarked'}</span></td>
+                    <td className="d-flex gap-1">
+                      <button
+                        type="button"
+                        className="btn btn-outline-success btn-sm py-0"
+                        onClick={() => markStaffBulk.mutate([{ staffId: st.id, status: 'present' }])}
+                      >
+                        Present
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline-danger btn-sm py-0"
+                        onClick={() => markStaffBulk.mutate([{ staffId: st.id, status: 'absent' }])}
                       >
                         Absent
                       </button>

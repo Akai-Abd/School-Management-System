@@ -2,6 +2,7 @@ import { Queue, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { env } from '../config/env.js';
 import { logger } from './logger.js';
+import { deliverExternalNotification } from './messaging.js';
 import { prisma } from './prisma.js';
 
 export interface NotificationDeliveryJob {
@@ -45,10 +46,12 @@ export function startNotificationWorker(): Worker<NotificationDeliveryJob> {
     async (job: Job<NotificationDeliveryJob>) => {
       const { deliveryId, channel, recipient, title } = job.data;
       logger.info({ deliveryId, channel, recipient, title }, 'Dispatching notification delivery');
+      const result = await deliverExternalNotification(job.data);
       await prisma.notificationDelivery.update({
         where: { id: deliveryId },
-        data: { status: 'sent', attempts: { increment: 1 } },
+        data: { status: 'sent', attempts: { increment: 1 }, lastError: null },
       });
+      logger.info({ deliveryId, provider: result.provider }, 'Notification delivered');
     },
     { connection: getRedisConnection() },
   );

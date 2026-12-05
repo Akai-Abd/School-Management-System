@@ -161,6 +161,9 @@ model School {
   contactInquiries         ContactInquiry[]
   subscription             SchoolSubscription?
   supportAccessGrants      SupportAccessGrant[]
+  staffSalaryStructures    StaffSalaryStructure[]
+  payrollRuns              PayrollRun[]
+  payslips                 Payslip[]
 
   @@map("schools")
 }
@@ -689,6 +692,8 @@ model Staff {
   employmentHistory  StaffEmploymentHistory[]
   classTeachers      ClassTeacher[]
   teacherAssignments TeacherAssignment[]
+  salaryStructure    StaffSalaryStructure?
+  payslips           Payslip[]
 
   @@unique([id, schoolId])
   @@index([schoolId])
@@ -2185,4 +2190,68 @@ model PlatformAuditLog {
 
   @@index([createdAt])
   @@map("platform_audit_logs")
+}
+
+// ============================================================================
+// Phase 9 — Staff Payroll
+// ============================================================================
+
+model StaffSalaryStructure {
+  id         String   @id @default(uuid()) @db.Uuid
+  schoolId   String   @map("school_id") @db.Uuid
+  staffId    String   @unique @map("staff_id") @db.Uuid
+  basicPay   Decimal  @map("basic_pay") @db.Decimal(12, 2)
+  allowances Decimal  @default(0) @db.Decimal(12, 2)
+  deductions Decimal  @default(0) @db.Decimal(12, 2)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  staff  Staff  @relation(fields: [staffId, schoolId], references: [id, schoolId], onDelete: Cascade)
+
+  @@unique([staffId, schoolId])
+  @@index([schoolId])
+  @@map("staff_salary_structures")
+}
+
+model PayrollRun {
+  id              String   @id @default(uuid()) @db.Uuid
+  schoolId        String   @map("school_id") @db.Uuid
+  month           String
+  status          String   @default("draft")
+  totalGross      Decimal  @default(0) @map("total_gross") @db.Decimal(12, 2)
+  totalDeductions Decimal  @default(0) @map("total_deductions") @db.Decimal(12, 2)
+  totalNet        Decimal  @default(0) @map("total_net") @db.Decimal(12, 2)
+  journalEntryId  String?  @map("journal_entry_id") @db.Uuid
+  createdByUserId String   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  school   School    @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  payslips Payslip[]
+
+  @@unique([id, schoolId])
+  @@unique([schoolId, month])
+  @@index([schoolId, createdAt])
+  @@map("payroll_runs")
+}
+
+model Payslip {
+  id           String    @id @default(uuid()) @db.Uuid
+  schoolId     String    @map("school_id") @db.Uuid
+  payrollRunId String    @map("payroll_run_id") @db.Uuid
+  staffId      String    @map("staff_id") @db.Uuid
+  basicPay     Decimal   @map("basic_pay") @db.Decimal(12, 2)
+  allowances   Decimal   @default(0) @db.Decimal(12, 2)
+  deductions   Decimal   @default(0) @db.Decimal(12, 2)
+  netPay       Decimal   @map("net_pay") @db.Decimal(12, 2)
+  presentDays  Int       @default(0) @map("present_days")
+  absentDays   Int       @default(0) @map("absent_days")
+  paidAt       DateTime? @map("paid_at") @db.Timestamptz
+
+  school     School     @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  payrollRun PayrollRun @relation(fields: [payrollRunId, schoolId], references: [id, schoolId], onDelete: Cascade)
+  staff      Staff      @relation(fields: [staffId, schoolId], references: [id, schoolId], onDelete: Restrict)
+
+  @@unique([payrollRunId, staffId])
+  @@index([schoolId, staffId])
+  @@map("payslips")
 }

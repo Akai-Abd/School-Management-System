@@ -3,17 +3,10 @@ import { Link } from 'react-router-dom';
 import { ApiClientError, apiFetch } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { EmptyState, ErrorState } from '../../components/States';
+import { StudentPortalPanel, type PortalStudent } from './StudentPortalPanel';
 
 interface PortalResponse {
-  students: Array<{
-    id: string;
-    admissionNumber: string;
-    name: string;
-    enrollment: string;
-    attendanceSummary: { total: number; present: number };
-    publishedResultsCount: number;
-    invoices: Array<{ id: string }>;
-  }>;
+  students: PortalStudent[];
 }
 
 interface DashboardSummaryResponse {
@@ -411,26 +404,7 @@ export function DashboardPage() {
       )}
 
       {isPortalRole && (portalQuery.data?.students.length ?? 0) > 0 && (
-        <div className="card border-0 shadow-sm p-3">
-          <h2 className="h5 mb-3">Student &amp; Parent Portal Summary</h2>
-          <div className="row g-3">
-            {portalQuery.data!.students.map((st) => (
-              <div className="col-md-6" key={st.id}>
-                <div className="border rounded p-3">
-                  <div className="fw-semibold">
-                    {st.name} (<code>{st.admissionNumber}</code>)
-                  </div>
-                  <div className="small text-muted mb-2">{st.enrollment}</div>
-                  <div className="small">
-                    Attendance: {st.attendanceSummary.present}/{st.attendanceSummary.total}
-                  </div>
-                  <div className="small">Published Exam Results: {st.publishedResultsCount}</div>
-                  <div className="small">Invoices: {st.invoices.length}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <StudentPortalPanel students={portalQuery.data!.students} />
       )}
     </div>
   );

@@ -121,3 +121,16 @@ export const promoteStudentSchema = z.object({
   toSectionId: z.string().uuid().optional(),
   notes: z.string().trim().max(400).optional(),
 });
+
+export const bulkStaffAttendanceSchema = z.object({
+  attendanceDate: isoDateSchema,
+  entries: z
+    .array(
+      z.object({
+        staffId: z.string().uuid(),
+        status: z.enum(['present', 'absent', 'late', 'half_day', 'excused']),
+        remarks: z.string().trim().max(240).optional(),
+      }),
+    )
+    .min(1),
+});

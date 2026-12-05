@@ -45,3 +45,18 @@ export const assignSubjectTeacherSchema = z.object({
   staffId: z.string().uuid(),
 });
 export type AssignSubjectTeacherInput = z.infer<typeof assignSubjectTeacherSchema>;
+
+export const upsertSalaryStructureSchema = z.object({
+  basicPay: z.coerce.number().nonnegative(),
+  allowances: z.coerce.number().nonnegative().default(0),
+  deductions: z.coerce.number().nonnegative().default(0),
+});
+
+export const generatePayrollRunSchema = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM month'),
+});
+
+export const postPayrollRunSchema = z.object({
+  expenseAccountId: z.string().uuid(),
+  payableAccountId: z.string().uuid(),
+});
