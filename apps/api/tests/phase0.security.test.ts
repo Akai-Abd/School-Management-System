@@ -4,7 +4,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { loadEnv } from '../src/config/env.js';
+import { env, loadEnv } from '../src/config/env.js';
 import { forTenant, prisma } from '../src/lib/prisma.js';
 import { detectAllowedMime, LocalStorageAdapter } from '../src/lib/storage.js';
 import { requireCsrf, requirePermission, requirePlatformAdmin, requireSchoolContext } from '../src/middleware/auth.js';
@@ -102,14 +102,20 @@ describe('Phase 0 foundation security & configuration', () => {
     );
     expect((err2 as { statusCode: number }).statusCode).toBe(403);
 
+    const prevMode = env.APP_MODE;
+    env.APP_MODE = 'standalone';
     let err3: unknown;
-    requirePlatformAdmin(
-      { auth: { isPlatformAdmin: true } } as never,
-      {} as never,
-      (e) => {
-        err3 = e;
-      },
-    );
+    try {
+      requirePlatformAdmin(
+        { auth: { isPlatformAdmin: true } } as never,
+        {} as never,
+        (e) => {
+          err3 = e;
+        },
+      );
+    } finally {
+      env.APP_MODE = prevMode;
+    }
     expect((err3 as { statusCode: number }).statusCode).toBe(404);
   });
 

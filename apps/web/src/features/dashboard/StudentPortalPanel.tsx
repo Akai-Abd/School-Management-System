@@ -46,6 +46,16 @@ export interface PortalStudent {
     teacherName: string;
     classroomName: string;
   }>;
+  transport: {
+    routeName: string;
+    stopName: string;
+    pickupTime: string;
+    dropTime: string;
+    monthlyFee: number;
+    vehicleNumber: string | null;
+    driverName: string | null;
+    driverPhone: string | null;
+  } | null;
 }
 
 const DAY_NAMES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -143,6 +153,18 @@ export function StudentPortalPanel({ students }: { students: PortalStudent[] }) 
             {student.name} (<code>{student.admissionNumber}</code>) · {student.enrollment} · Attendance{' '}
             {student.attendanceSummary.present}/{student.attendanceSummary.total}
           </div>
+          {student.transport && (
+            <div className="small text-muted mt-1">
+              <i className="bi bi-bus-front me-1" aria-hidden="true" />
+              <strong>{student.transport.routeName}</strong>
+              {student.transport.vehicleNumber ? ` (${student.transport.vehicleNumber})` : ''} · Stop:{' '}
+              {student.transport.stopName} ({student.transport.pickupTime} / {student.transport.dropTime})
+              {student.transport.monthlyFee > 0 ? ` · ₹${student.transport.monthlyFee}/mo` : ''}
+              {student.transport.driverName
+                ? ` · Driver: ${student.transport.driverName}${student.transport.driverPhone ? ` (${student.transport.driverPhone})` : ''}`
+                : ''}
+            </div>
+          )}
         </div>
         {students.length > 1 && (
           <select

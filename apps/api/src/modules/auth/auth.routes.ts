@@ -50,7 +50,7 @@ function isQuickSigninEnabled(): boolean {
 }
 
 authRouter.get('/demo-config', (_req, res) => {
-  res.json({ quickSigninEnabled: isQuickSigninEnabled() });
+  res.json({ quickSigninEnabled: isQuickSigninEnabled(), appMode: env.APP_MODE });
 });
 
 authRouter.post('/quick-signin', authRateLimiter, validateBody(quickSigninSchema), async (req, res, next) => {

@@ -1728,13 +1728,14 @@ model TransportRoute {
 }
 
 model RouteStop {
-  id         String @id @default(uuid()) @db.Uuid
-  schoolId   String @map("school_id") @db.Uuid
-  routeId    String @map("route_id") @db.Uuid
+  id         String  @id @default(uuid()) @db.Uuid
+  schoolId   String  @map("school_id") @db.Uuid
+  routeId    String  @map("route_id") @db.Uuid
   name       String
-  stopOrder  Int    @map("stop_order")
-  pickupTime String @map("pickup_time")
-  dropTime   String @map("drop_time")
+  stopOrder  Int     @map("stop_order")
+  pickupTime String  @map("pickup_time")
+  dropTime   String  @map("drop_time")
+  monthlyFee Decimal @default(0) @map("monthly_fee") @db.Decimal(10, 2)
 
   school      School                @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   route       TransportRoute        @relation(fields: [routeId, schoolId], references: [id, schoolId], onDelete: Cascade)

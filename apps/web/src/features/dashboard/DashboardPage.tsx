@@ -201,6 +201,7 @@ export function DashboardPage() {
     ? [
         { label: 'Schools', to: '/platform', icon: 'bi-buildings' },
         { label: 'Subscription Plans', to: '/platform?tab=plans', icon: 'bi-layers' },
+        { label: 'Licenses & WhatsApp', to: '/platform?tab=licenses', icon: 'bi-key' },
         { label: 'Audit Logs', to: '/platform?tab=audit', icon: 'bi-journal-text' },
       ]
     : [

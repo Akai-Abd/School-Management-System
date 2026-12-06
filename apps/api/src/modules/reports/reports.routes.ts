@@ -96,8 +96,9 @@ meRouter.get('/portal', async (req, res, next) => {
     }
 
     const canViewFees = !isStudentOnly || Boolean(settings?.studentFeeViewEnabled);
+    const canViewTransport = req.auth!.enabledModules.has('transport');
 
-    const [students, attendances, marks, invoices, subjects, staffList] = await Promise.all([
+    const [students, attendances, marks, invoices, subjects, staffList, transportAssignments] = await Promise.all([
       req.tenantPrisma!.student.findMany({
         where: { id: { in: studentIds }, deletedAt: null },
         include: {
@@ -120,7 +121,13 @@ meRouter.get('/portal', async (req, res, next) => {
           })
         : Promise.resolve([]),
       req.tenantPrisma!.subject.findMany({ select: { id: true, name: true } }),
-      req.tenantPrisma!.staff.findMany({ select: { id: true, fullName: true } }),
+      req.tenantPrisma!.staff.findMany({ select: { id: true, fullName: true, phone: true } }),
+      canViewTransport
+        ? req.tenantPrisma!.transportAssignment.findMany({
+            where: { studentId: { in: studentIds }, isActive: true },
+            include: { route: { include: { vehicle: true } }, stop: true },
+          })
+        : Promise.resolve([]),
     ]);
 
     const sectionIds = [...new Set(students.flatMap((st) => st.enrollments.map((e) => e.sectionId)))];
@@ -141,7 +148,8 @@ meRouter.get('/portal', async (req, res, next) => {
       : [[], []];
 
     const subjectById = new Map(subjects.map((s) => [s.id, s.name]));
-    const staffById = new Map(staffList.map((s) => [s.id, s.fullName]));
+    const staffById = new Map(staffList.map((s) => [s.id, s]));
+    const transportByStudentId = new Map(transportAssignments.map((t) => [t.studentId, t]));
 
     return res.json({
       students: students.map((st) => {
@@ -206,9 +214,24 @@ meRouter.get('/portal', async (req, res, next) => {
             startTime: t.period.startTime,
             endTime: t.period.endTime,
             subjectName: subjectById.get(t.subjectId) ?? t.subjectId,
-            teacherName: staffById.get(t.staffId) ?? '',
+            teacherName: staffById.get(t.staffId)?.fullName ?? '',
             classroomName: t.classroom?.name ?? '',
           })),
+          transport: (() => {
+            const tr = transportByStudentId.get(st.id);
+            if (!tr) return null;
+            const driver = tr.route.vehicle?.driverStaffId ? staffById.get(tr.route.vehicle.driverStaffId) : undefined;
+            return {
+              routeName: tr.route.name,
+              stopName: tr.stop.name,
+              pickupTime: tr.stop.pickupTime,
+              dropTime: tr.stop.dropTime,
+              monthlyFee: Number(tr.stop.monthlyFee),
+              vehicleNumber: tr.route.vehicle?.registrationNumber ?? null,
+              driverName: driver?.fullName ?? null,
+              driverPhone: driver?.phone ?? null,
+            };
+          })(),
         };
       }),
     });

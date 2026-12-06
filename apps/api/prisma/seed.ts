@@ -91,7 +91,7 @@ export async function bootstrapStandalone() {
         email: adminEmail,
         passwordHash,
         fullName: 'School Administrator',
-        isPlatformAdmin: process.env.APP_MODE === 'saas',
+        isPlatformAdmin: process.env.APP_MODE === 'saas' && process.env.ENABLE_DEMO_QUICK_SIGNIN !== 'true',
       },
     });
 
@@ -194,6 +194,11 @@ export async function seedDemoRoleUsers() {
 
     // Superadmin operates at platform scope without a standing school_admin membership (PRD §4.1).
     if (spec.roleKey === 'super_admin') {
+      await prisma.schoolMembership.deleteMany({ where: { userId: user.id } });
+      await prisma.user.updateMany({
+        where: { email: (process.env.BOOTSTRAP_ADMIN_EMAIL ?? 'admin@school.local').toLowerCase(), isPlatformAdmin: true },
+        data: { isPlatformAdmin: false },
+      });
       continue;
     }
 

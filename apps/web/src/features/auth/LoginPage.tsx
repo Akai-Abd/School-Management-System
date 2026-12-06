@@ -38,7 +38,7 @@ export function LoginPage() {
 
   const demoConfig = useQuery({
     queryKey: ['auth', 'demo-config'],
-    queryFn: () => apiFetch<{ quickSigninEnabled: boolean }>('/api/v1/auth/demo-config'),
+    queryFn: () => apiFetch<{ quickSigninEnabled: boolean; appMode?: 'saas' | 'standalone' }>('/api/v1/auth/demo-config'),
     retry: false,
     staleTime: 300_000,
   });
@@ -184,7 +184,7 @@ export function LoginPage() {
             <i className="bi bi-lightning-charge-fill" aria-hidden="true" />
           </div>
           <div className="role-grid">
-            {QUICK_ROLES.map((item) => (
+            {QUICK_ROLES.filter((item) => item.role !== 'super_admin' || demoConfig.data?.appMode !== 'standalone').map((item) => (
               <button
                 key={item.role}
                 type="button"

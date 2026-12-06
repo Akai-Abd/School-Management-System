@@ -22,6 +22,37 @@ hostelRouter.get('/', requirePermission('hostel.view'), async (req, res, next) =
   }
 });
 
+hostelRouter.get('/allocations', requirePermission('hostel.view'), async (req, res, next) => {
+  try {
+    const allocations = await req.tenantPrisma!.hostelAllocation.findMany({
+      where: { vacatedAt: null },
+      include: { bed: { include: { room: { include: { hostel: true } } } } },
+      orderBy: { allocatedAt: 'desc' },
+    });
+    const studentIds = [...new Set(allocations.map((a) => a.studentId))];
+    const students = studentIds.length
+      ? await req.tenantPrisma!.student.findMany({
+          where: { id: { in: studentIds }, deletedAt: null },
+          select: { id: true, admissionNumber: true, firstName: true, lastName: true },
+        })
+      : [];
+    const studentById = new Map(students.map((s) => [s.id, s]));
+
+    res.json({
+      items: allocations.map((a) => {
+        const st = studentById.get(a.studentId);
+        return {
+          ...a,
+          studentName: st ? `${st.firstName} ${st.lastName}` : a.studentId,
+          admissionNumber: st?.admissionNumber ?? '',
+        };
+      }),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 hostelRouter.post('/', requireCsrf, requirePermission('hostel.create'), validateBody(createHostelSchema), async (req, res, next) => {
   try {
     const created = await req.tenantPrisma!.hostel.create({

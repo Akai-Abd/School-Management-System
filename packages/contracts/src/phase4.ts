@@ -27,25 +27,60 @@ export const createVehicleSchema = z.object({
   fitnessExpiry: isoDateSchema.optional(),
 });
 
+export const updateVehicleSchema = z.object({
+  registrationNumber: z.string().trim().min(3).max(32).optional(),
+  capacity: z.coerce.number().int().positive().max(120).optional(),
+  driverStaffId: z.string().uuid().nullable().optional(),
+  insuranceExpiry: isoDateSchema.nullable().optional(),
+  fitnessExpiry: isoDateSchema.nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const routeStopInputSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  stopOrder: z.coerce.number().int().positive(),
+  pickupTime: hhmmSchema,
+  dropTime: hhmmSchema,
+  monthlyFee: z.coerce.number().nonnegative().default(0),
+});
+
 export const createRouteSchema = z.object({
   name: z.string().trim().min(2).max(100),
   vehicleId: z.string().uuid().optional(),
-  stops: z
-    .array(
-      z.object({
-        name: z.string().trim().min(2).max(100),
-        stopOrder: z.coerce.number().int().positive(),
-        pickupTime: hhmmSchema,
-        dropTime: hhmmSchema,
-      }),
-    )
-    .default([]),
+  stops: z.array(routeStopInputSchema).default([]),
+});
+
+export const updateRouteSchema = z.object({
+  name: z.string().trim().min(2).max(100).optional(),
+  vehicleId: z.string().uuid().nullable().optional(),
+});
+
+export const updateRouteStopSchema = z.object({
+  name: z.string().trim().min(2).max(100).optional(),
+  stopOrder: z.coerce.number().int().positive().optional(),
+  pickupTime: hhmmSchema.optional(),
+  dropTime: hhmmSchema.optional(),
+  monthlyFee: z.coerce.number().nonnegative().optional(),
 });
 
 export const assignTransportSchema = z.object({
   studentId: z.string().uuid(),
   routeId: z.string().uuid(),
   stopId: z.string().uuid(),
+});
+
+export const bulkTransportAttendanceSchema = z.object({
+  routeId: z.string().uuid(),
+  travelDate: isoDateSchema,
+  direction: z.enum(['pickup', 'drop']),
+  entries: z
+    .array(
+      z.object({
+        studentId: z.string().uuid(),
+        boarded: z.boolean(),
+      }),
+    )
+    .min(1),
 });
 
 export const createHostelSchema = z.object({

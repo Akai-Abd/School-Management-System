@@ -52,12 +52,40 @@ libraryRouter.post('/books', requireCsrf, requirePermission('library.create'), v
 
 libraryRouter.get('/issues', requirePermission('library.view'), async (req, res, next) => {
   try {
-    const items = await req.tenantPrisma!.bookIssue.findMany({
+    const issues = await req.tenantPrisma!.bookIssue.findMany({
       include: { copy: { include: { book: true } } },
       orderBy: { issuedAt: 'desc' },
       take: 100,
     });
-    res.json({ items });
+    const studentIds = [...new Set(issues.map((i) => i.studentId).filter((id): id is string => Boolean(id)))];
+    const staffIds = [...new Set(issues.map((i) => i.staffId).filter((id): id is string => Boolean(id)))];
+    const [students, staff] = await Promise.all([
+      studentIds.length
+        ? req.tenantPrisma!.student.findMany({
+            where: { id: { in: studentIds }, deletedAt: null },
+            select: { id: true, firstName: true, lastName: true, admissionNumber: true },
+          })
+        : [],
+      staffIds.length
+        ? req.tenantPrisma!.staff.findMany({
+            where: { id: { in: staffIds }, deletedAt: null },
+            select: { id: true, fullName: true, employeeCode: true },
+          })
+        : [],
+    ]);
+    const studentById = new Map(students.map((s) => [s.id, `${s.firstName} ${s.lastName} (${s.admissionNumber})`]));
+    const staffById = new Map(staff.map((s) => [s.id, `${s.fullName} (${s.employeeCode})`]));
+
+    res.json({
+      items: issues.map((iss) => ({
+        ...iss,
+        borrowerName: iss.studentId
+          ? studentById.get(iss.studentId) ?? iss.studentId
+          : iss.staffId
+            ? staffById.get(iss.staffId) ?? iss.staffId
+            : '—',
+      })),
+    });
   } catch (err) {
     next(err);
   }

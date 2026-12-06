@@ -88,6 +88,8 @@ const ADDITIVE_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS subscription_licenses_school_created_idx ON subscription_licenses (school_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS subscription_licenses_installation_idx ON subscription_licenses (installation_id)`,
   `CREATE INDEX IF NOT EXISTS subscription_licenses_status_created_idx ON subscription_licenses (status, created_at)`,
+  // Phase 10b — Transport stop fee
+  `ALTER TABLE route_stops ADD COLUMN IF NOT EXISTS monthly_fee NUMERIC(10, 2) NOT NULL DEFAULT 0`,
 ];
 
 /** Ensures additive billing, payroll, and licensing schema exists on container boot. */
