@@ -54,6 +54,27 @@ const VALID_TABS = new Set<TabKey>(['general', 'modules', 'sequences', 'roles', 
 interface BillingResponse {
   appMode: 'saas' | 'standalone';
   razorpayConfigured: boolean;
+  whatsappConfigured: boolean;
+  whatsappConfig: {
+    whatsappNumber: string;
+    paymentInstructions: string;
+  };
+  installationId: string;
+  activeLicense: {
+    hasActiveLicense: boolean;
+    planCode: string | null;
+    expiresAt: string | null;
+  };
+  requests: Array<{
+    id: string;
+    requestCode: string;
+    planId: string | null;
+    planCode: string;
+    durationDays: number;
+    amountInr: string;
+    status: string;
+    createdAt: string;
+  }>;
   subscription: {
     status: string;
     endsAt: string | null;
@@ -71,6 +92,14 @@ interface BillingResponse {
   }>;
 }
 
+interface WhatsappRequestResult {
+  request: { requestCode: string; planCode: string; durationDays: number; amountInr: string };
+  installationId: string;
+  whatsappUrl: string | null;
+  whatsappMessage: string;
+  paymentInstructions: string;
+}
+
 export function SettingsPage() {
   const { hasPermission } = useAuth();
   const queryClient = useQueryClient();
@@ -81,6 +110,11 @@ export function SettingsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRoleId, setInviteRoleId] = useState('');
+  const [durationMonths, setDurationMonths] = useState<1 | 6 | 12>(1);
+  const [contactPhone, setContactPhone] = useState('');
+  const [licenseKeyInput, setLicenseKeyInput] = useState('');
+  const [waResult, setWaResult] = useState<WhatsappRequestResult | null>(null);
+  const [deactCodeOut, setDeactCodeOut] = useState<string | null>(null);
 
   const settingsQuery = useQuery({
     queryKey: ['settings'],
@@ -129,6 +163,58 @@ export function SettingsPage() {
       }
     },
     onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Checkout failed'),
+  });
+
+  const requestWhatsapp = useMutation({
+    mutationFn: (planId: string) =>
+      apiFetch<WhatsappRequestResult>('/api/v1/billing/whatsapp-request', {
+        method: 'POST',
+        body: JSON.stringify({
+          planId,
+          durationMonths,
+          ...(contactPhone.trim() ? { contactPhone: contactPhone.trim() } : {}),
+        }),
+      }),
+    onSuccess: async (res) => {
+      setWaResult(res);
+      if (res.whatsappUrl) {
+        window.open(res.whatsappUrl, '_blank', 'noopener,noreferrer');
+      }
+      setNotice(`WhatsApp request ${res.request.requestCode} created. Complete payment on WhatsApp and paste your License Code below.`);
+      await queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] });
+    },
+    onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Could not create WhatsApp request'),
+  });
+
+  const activateLicense = useMutation({
+    mutationFn: (licenseKey: string) =>
+      apiFetch<{ plan: { name: string; code: string }; expiresAt: string }>('/api/v1/billing/license/activate', {
+        method: 'POST',
+        body: JSON.stringify({ licenseKey }),
+      }),
+    onSuccess: async (res) => {
+      setLicenseKeyInput('');
+      setDeactCodeOut(null);
+      setNotice(`License activated for ${res.plan.name} (expires ${new Date(res.expiresAt).toLocaleDateString()}).`);
+      await queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] });
+      await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+      await queryClient.invalidateQueries({ queryKey: ['settings'] });
+    },
+    onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'License activation failed'),
+  });
+
+  const deactivateLicense = useMutation({
+    mutationFn: () =>
+      apiFetch<{ deactivationCode: string }>('/api/v1/billing/license/deactivate', {
+        method: 'POST',
+      }),
+    onSuccess: async (res) => {
+      setDeactCodeOut(res.deactivationCode);
+      setNotice('License deactivated. Share the deactivation code below with support to transfer to a new installation.');
+      await queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] });
+      await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+    },
+    onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Deactivation failed'),
   });
 
   const updateSettings = useMutation({
@@ -486,15 +572,30 @@ export function SettingsPage() {
           ) : (
             <>
               <div className="card border-0 shadow-sm p-4">
-                <h2 className="h6 mb-3">Current Subscription</h2>
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                  <h2 className="h6 mb-0">Current Subscription &amp; Installation ID</h2>
+                  <div className="d-flex align-items-center gap-2">
+                    <code className="px-2 py-1 rounded border small">{billingQuery.data.installationId}</code>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary py-0"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(billingQuery.data.installationId);
+                        setNotice('Installation ID copied.');
+                      }}
+                    >
+                      Copy ID
+                    </button>
+                  </div>
+                </div>
                 <div className="row g-3 small">
                   <div className="col-md-3">
                     <div className="text-muted">Plan</div>
-                    <div className="fw-semibold">{billingQuery.data.subscription?.plan.name ?? 'Unassigned'}</div>
+                    <div className="fw-semibold">{billingQuery.data.subscription?.plan.name ?? billingQuery.data.activeLicense.planCode ?? 'Unassigned'}</div>
                   </div>
                   <div className="col-md-3">
                     <div className="text-muted">Status</div>
-                    <div className="fw-semibold text-uppercase">{billingQuery.data.subscription?.status ?? 'none'}</div>
+                    <div className="fw-semibold text-uppercase">{billingQuery.data.subscription?.status ?? (billingQuery.data.activeLicense.hasActiveLicense ? 'licensed' : 'none')}</div>
                   </div>
                   <div className="col-md-3">
                     <div className="text-muted">Students Used</div>
@@ -506,49 +607,217 @@ export function SettingsPage() {
                     <div className="text-muted">Staff Used / Expiry</div>
                     <div className="fw-semibold">
                       {billingQuery.data.usage.staff} / {billingQuery.data.subscription?.plan.maxStaff ?? '∞'}
-                      {billingQuery.data.subscription?.endsAt
-                        ? ` · ${new Date(billingQuery.data.subscription.endsAt).toLocaleDateString()}`
+                      {(billingQuery.data.subscription?.endsAt ?? billingQuery.data.activeLicense.expiresAt)
+                        ? ` · ${new Date((billingQuery.data.subscription?.endsAt ?? billingQuery.data.activeLicense.expiresAt)!).toLocaleDateString()}`
                         : ''}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {billingQuery.data.appMode === 'saas' && (
+              <div className="card border-0 shadow-sm p-4">
+                <h2 className="h6 mb-2">Activate License Code</h2>
+                <p className="small text-muted mb-3">
+                  Received a signed License Code via WhatsApp? Paste it below to unlock your selected plan and modules immediately.
+                </p>
+                <form
+                  className="d-flex flex-column gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!licenseKeyInput.trim()) return;
+                    activateLicense.mutate(licenseKeyInput.trim());
+                  }}
+                >
+                  <textarea
+                    className="form-control font-monospace small"
+                    rows={3}
+                    placeholder="Paste License Code here..."
+                    value={licenseKeyInput}
+                    onChange={(e) => setLicenseKeyInput(e.target.value)}
+                    required
+                  />
+                  <div className="d-flex flex-wrap gap-2 justify-content-between align-items-center">
+                    <button type="submit" className="btn btn-sm btn-primary" disabled={activateLicense.isPending || !licenseKeyInput.trim()}>
+                      {activateLicense.isPending ? 'Activating...' : 'Activate License Code'}
+                    </button>
+                    {billingQuery.data.activeLicense.hasActiveLicense && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-danger"
+                        disabled={deactivateLicense.isPending}
+                        onClick={() => {
+                          if (window.confirm('Deactivate the current license on this school to transfer it?')) {
+                            deactivateLicense.mutate();
+                          }
+                        }}
+                      >
+                        Deactivate / Transfer License
+                      </button>
+                    )}
+                  </div>
+                </form>
+                {deactCodeOut && (
+                  <div className="alert alert-warning mt-3 mb-0 small">
+                    <div className="fw-semibold mb-1">Deactivation Code (share with support to transfer):</div>
+                    <code className="d-block text-break mb-2">{deactCodeOut}</code>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-dark py-0"
+                      onClick={() => void navigator.clipboard?.writeText(deactCodeOut)}
+                    >
+                      Copy Deactivation Code
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {billingQuery.data.plans.length > 0 && (
                 <div className="card border-0 shadow-sm p-4">
-                  <h2 className="h6 mb-3">Available Plans (INR / Month)</h2>
-                  {!billingQuery.data.razorpayConfigured && (
-                    <div className="alert alert-warning py-2 small">
-                      Paid plan checkout requires Razorpay keys on the server; contact your platform administrator or configure Razorpay keys.
+                  <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                      <h2 className="h6 mb-0">Available Plans (WhatsApp License &amp; Online Billing)</h2>
+                      <div className="small text-muted">Select billing duration, pay via WhatsApp, and activate with your License Code.</div>
+                    </div>
+                    <div className="d-flex flex-wrap align-items-center gap-2">
+                      <input
+                        type="tel"
+                        className="form-control form-control-sm"
+                        style={{ width: 170 }}
+                        placeholder="Your WhatsApp # (opt.)"
+                        value={contactPhone}
+                        onChange={(e) => setContactPhone(e.target.value)}
+                      />
+                      <div className="btn-group btn-group-sm" role="group" aria-label="Billing duration">
+                        {([1, 6, 12] as const).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            className={`btn ${durationMonths === m ? 'btn-primary' : 'btn-outline-secondary'}`}
+                            onClick={() => setDurationMonths(m)}
+                          >
+                            {m === 1 ? '1 Month' : m === 6 ? '6 Months' : '1 Year'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {billingQuery.data.whatsappConfig.paymentInstructions && (
+                    <div className="alert alert-light border py-2 small mb-3">
+                      <strong>Payment Instructions:</strong> {billingQuery.data.whatsappConfig.paymentInstructions}
                     </div>
                   )}
+
+                  {waResult && (
+                    <div className="alert alert-success small mb-3">
+                      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                        <strong>WhatsApp Order {waResult.request.requestCode} Ready</strong>
+                        <div className="d-flex gap-2">
+                          {waResult.whatsappUrl && (
+                            <a href={waResult.whatsappUrl} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-success py-0">
+                              <i className="bi bi-whatsapp me-1" aria-hidden="true" />
+                              Open WhatsApp
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-success py-0"
+                            onClick={() => void navigator.clipboard?.writeText(waResult.whatsappMessage)}
+                          >
+                            Copy Message
+                          </button>
+                        </div>
+                      </div>
+                      <pre className="mb-0 small" style={{ whiteSpace: 'pre-wrap' }}>{waResult.whatsappMessage}</pre>
+                    </div>
+                  )}
+
                   <div className="row g-3">
                     {billingQuery.data.plans.map((p) => {
                       const isCurrent = billingQuery.data.subscription?.plan.id === p.id && billingQuery.data.subscription?.status === 'active';
-                      const isPaid = Number(p.priceMonthlyInr) > 0;
+                      const monthly = Number(p.priceMonthlyInr);
+                      const isPaid = monthly > 0;
+                      const totalForDuration = Math.round(monthly * durationMonths * 100) / 100;
                       return (
                         <div className="col-md-4" key={p.id}>
                           <div className="border rounded p-3 h-100 d-flex flex-column justify-content-between">
                             <div>
-                              <div className="fw-semibold">{p.name}</div>
-                              <div className="h5 my-1">₹{p.priceMonthlyInr}<span className="small text-muted">/mo</span></div>
+                              <div className="d-flex justify-content-between align-items-center">
+                                <div className="fw-semibold">{p.name}</div>
+                                <span className="badge text-bg-light">{p.code}</span>
+                              </div>
+                              <div className="h5 my-1">
+                                {isPaid ? (
+                                  <>
+                                    ₹{totalForDuration.toLocaleString('en-IN')}
+                                    <span className="small text-muted"> / {durationMonths} mo</span>
+                                  </>
+                                ) : (
+                                  'Free'
+                                )}
+                              </div>
                               <div className="small text-muted mb-2">
-                                Up to {p.maxStudents} students · {p.maxStaff} staff
+                                Up to {p.maxStudents} students · {p.maxStaff} staff · {p.enabledModulesJson.length} modules
                               </div>
                             </div>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-primary"
-                              disabled={isCurrent || startCheckout.isPending || (isPaid && !billingQuery.data.razorpayConfigured)}
-                              onClick={() => startCheckout.mutate(p.id)}
-                            >
-                              {isCurrent ? 'Current Active Plan' : isPaid ? 'Subscribe via Razorpay' : 'Activate Free Plan'}
-                            </button>
+                            <div className="d-grid gap-2 mt-2">
+                              {isPaid && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-success"
+                                  disabled={requestWhatsapp.isPending}
+                                  onClick={() => requestWhatsapp.mutate(p.id)}
+                                >
+                                  <i className="bi bi-whatsapp me-1" aria-hidden="true" />
+                                  Pay via WhatsApp
+                                </button>
+                              )}
+                              {(!isPaid || billingQuery.data.razorpayConfigured) && billingQuery.data.appMode === 'saas' && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-primary"
+                                  disabled={isCurrent || startCheckout.isPending}
+                                  onClick={() => startCheckout.mutate(p.id)}
+                                >
+                                  {isCurrent ? 'Current Active Plan' : isPaid ? 'Subscribe via Razorpay' : 'Activate Free Plan'}
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
                     })}
                   </div>
+                </div>
+              )}
+
+              {billingQuery.data.requests.length > 0 && (
+                <div className="card border-0 shadow-sm p-4">
+                  <h2 className="h6 mb-3">Recent WhatsApp Subscription Requests</h2>
+                  <table className="table table-sm mb-0">
+                    <thead>
+                      <tr>
+                        <th>Ref</th>
+                        <th>Plan</th>
+                        <th>Duration</th>
+                        <th>Amount</th>
+                        <th>Status</th>
+                        <th>Requested</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {billingQuery.data.requests.map((r) => (
+                        <tr key={r.id}>
+                          <td><code>{r.requestCode}</code></td>
+                          <td>{r.planCode}</td>
+                          <td>{r.durationDays} days</td>
+                          <td>₹{r.amountInr}</td>
+                          <td><span className="badge text-bg-secondary">{r.status}</span></td>
+                          <td className="small text-muted">{new Date(r.createdAt).toLocaleDateString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </>

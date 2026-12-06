@@ -64,6 +64,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Schools', to: '/platform', icon: 'bi-buildings', saasAdminOnly: true },
       { label: 'Subscription Plans', to: '/platform?tab=plans', icon: 'bi-layers', saasAdminOnly: true },
+      { label: 'Licenses & WhatsApp', to: '/platform?tab=licenses', icon: 'bi-key', saasAdminOnly: true },
       { label: 'Platform Audit Logs', to: '/platform?tab=audit', icon: 'bi-journal-text', saasAdminOnly: true },
     ],
   },
@@ -78,7 +79,7 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 const SETTINGS_TAB_LINKS = new Set(['users', 'roles', 'audit', 'billing']);
-const PLATFORM_TAB_LINKS = new Set(['plans', 'audit']);
+const PLATFORM_TAB_LINKS = new Set(['plans', 'licenses', 'audit']);
 const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 export function resolveNavKey(pathname: string, search: string): string {

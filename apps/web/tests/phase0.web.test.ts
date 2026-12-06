@@ -53,6 +53,7 @@ describe('Navigation and post-login routing', () => {
     expect(resolvePageTitle(resolveNavKey('/settings', '?tab=audit'))).toBe('Audit Logs');
     expect(resolvePageTitle(resolveNavKey('/platform', ''))).toBe('Schools');
     expect(resolvePageTitle(resolveNavKey('/platform', '?tab=plans'))).toBe('Subscription Plans');
+    expect(resolvePageTitle(resolveNavKey('/platform', '?tab=licenses'))).toBe('Licenses & WhatsApp');
     expect(resolvePageTitle(resolveNavKey('/platform', '?tab=audit'))).toBe('Platform Audit Logs');
     expect(resolvePageTitle(resolveNavKey('/unknown-path', ''))).toBe('Page');
   });
@@ -68,6 +69,7 @@ describe('Navigation and post-login routing', () => {
       '/',
       '/platform',
       '/platform?tab=plans',
+      '/platform?tab=licenses',
       '/platform?tab=audit',
     ]);
   });

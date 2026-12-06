@@ -22,6 +22,7 @@ interface SchoolItem {
   name: string;
   slug: string;
   status: string;
+  installationId?: string;
   _count: { memberships: number };
   usage?: { students: number; staff: number };
   subscription: {
@@ -30,6 +31,33 @@ interface SchoolItem {
     endsAt: string | null;
     plan: PlanItem;
   } | null;
+}
+
+interface LicenseItem {
+  id: string;
+  requestCode: string;
+  installationId: string;
+  planId: string | null;
+  planCode: string;
+  durationDays: number;
+  amountInr: string;
+  contactPhone: string | null;
+  clientDetails: string | null;
+  orderType: string;
+  status: string;
+  issuedLicenseKey: string | null;
+  expiresAt: string | null;
+  issuedAt: string | null;
+  activatedAt: string | null;
+  createdAt: string;
+  school: { id: string; name: string; slug: string } | null;
+  plan: { id: string; code: string; name: string } | null;
+}
+
+interface LicensesResponse {
+  items: LicenseItem[];
+  stats: { total: number; pendingWhatsapp: number; active: number; transfers: number };
+  whatsappConfig: { whatsappNumber: string; paymentInstructions: string };
 }
 
 interface SupportGrantItem {
@@ -49,8 +77,8 @@ interface PlatformAuditItem {
   createdAt: string;
 }
 
-type PlatformTab = 'schools' | 'plans' | 'audit';
-const VALID_PLATFORM_TABS = new Set<PlatformTab>(['schools', 'plans', 'audit']);
+type PlatformTab = 'schools' | 'plans' | 'licenses' | 'audit';
+const VALID_PLATFORM_TABS = new Set<PlatformTab>(['schools', 'plans', 'licenses', 'audit']);
 
 export function PlatformPage() {
   const queryClient = useQueryClient();
@@ -62,6 +90,15 @@ export function PlatformPage() {
   const [subEditorSchoolId, setSubEditorSchoolId] = useState<string | null>(null);
   const [grantSchoolId, setGrantSchoolId] = useState<string | null>(null);
   const [selectedModules, setSelectedModules] = useState<string[]>([...CONFIGURABLE_MODULE_KEYS]);
+  const [issueDuration, setIssueDuration] = useState<'31' | '183' | '365' | 'custom'>('31');
+  const [issueInstallId, setIssueInstallId] = useState('');
+  const [issuePlanId, setIssuePlanId] = useState('');
+  const [issuePlanName, setIssuePlanName] = useState('');
+  const [issueCustomDate, setIssueCustomDate] = useState('');
+  const [issueClientDetails, setIssueClientDetails] = useState('');
+  const [issuedResult, setIssuedResult] = useState<{ licenseKey: string; whatsappReplyUrl: string | null; whatsappMessage: string; expiresAt: string } | null>(null);
+  const [transferResult, setTransferResult] = useState<{ licenseKey: string; oldInstallationId: string; newInstallationId: string; expiresAt: string; policy: string } | null>(null);
+  const [licenseSearch, setLicenseSearch] = useState('');
 
   const schoolsQuery = useQuery({
     queryKey: ['platform', 'schools'],
@@ -77,6 +114,12 @@ export function PlatformPage() {
     queryKey: ['platform', 'audit-logs'],
     queryFn: () => apiFetch<{ items: PlatformAuditItem[] }>('/api/v1/platform/audit-logs'),
     enabled: tab === 'audit',
+  });
+
+  const licensesQuery = useQuery({
+    queryKey: ['platform', 'licenses'],
+    queryFn: () => apiFetch<LicensesResponse>('/api/v1/platform/licenses'),
+    enabled: tab === 'licenses',
   });
 
   const onboardSchool = useMutation({
@@ -134,6 +177,44 @@ export function PlatformPage() {
     onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Plan creation failed'),
   });
 
+  const saveWhatsappConfig = useMutation({
+    mutationFn: (body: { whatsappNumber: string; paymentInstructions: string }) =>
+      apiFetch('/api/v1/platform/whatsapp-config', { method: 'PUT', body: JSON.stringify(body) }),
+    onSuccess: async () => {
+      setNotice('WhatsApp billing configuration saved.');
+      await queryClient.invalidateQueries({ queryKey: ['platform', 'licenses'] });
+    },
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Failed to save WhatsApp config'),
+  });
+
+  const issueLicense = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      apiFetch<{ licenseKey: string; whatsappReplyUrl: string | null; whatsappMessage: string; expiresAt: string }>(
+        '/api/v1/platform/licenses/issue',
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    onSuccess: async (res) => {
+      setIssuedResult(res);
+      setNotice('Signed license key generated.');
+      await queryClient.invalidateQueries({ queryKey: ['platform', 'licenses'] });
+    },
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'License generation failed'),
+  });
+
+  const transferLicense = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      apiFetch<{ licenseKey: string; oldInstallationId: string; newInstallationId: string; expiresAt: string; policy: string }>(
+        '/api/v1/platform/licenses/transfer',
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    onSuccess: async (res) => {
+      setTransferResult(res);
+      setNotice(`Replacement key issued for ${res.newInstallationId}.`);
+      await queryClient.invalidateQueries({ queryKey: ['platform', 'licenses'] });
+    },
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'License transfer failed'),
+  });
+
   if (schoolsQuery.isLoading) return <LoadingState label="Loading SaaS schools..." />;
   if (schoolsQuery.isError) {
     const err = schoolsQuery.error;
@@ -164,6 +245,7 @@ export function PlatformPage() {
           [
             ['schools', 'Schools'],
             ['plans', 'Subscription Plans'],
+            ['licenses', 'Licenses & WhatsApp'],
             ['audit', 'Platform Audit Logs'],
           ] as Array<[PlatformTab, string]>
         ).map(([key, label]) => (
@@ -249,6 +331,11 @@ export function PlatformPage() {
                         <td>
                           <div className="fw-semibold">{s.name}</div>
                           <code className="small">{s.slug}</code>
+                          {s.installationId && (
+                            <div className="small text-muted">
+                              <code>{s.installationId}</code>
+                            </div>
+                          )}
                         </td>
                         <td>{s.subscription?.plan.name ?? 'Unassigned'}</td>
                         <td>
@@ -451,6 +538,401 @@ export function PlatformPage() {
               </table>
             )}
           </div>
+        </div>
+      )}
+
+      {tab === 'licenses' && (
+        <div className="d-flex flex-column gap-4">
+          {licensesQuery.isLoading ? (
+            <LoadingState label="Loading license console..." />
+          ) : licensesQuery.isError || !licensesQuery.data ? (
+            <ErrorState message="Could not load license console." onRetry={() => void licensesQuery.refetch()} />
+          ) : (
+            <>
+              <div className="row g-3">
+                <div className="col-md-3">
+                  <div className="card border-0 shadow-sm p-3">
+                    <div className="small text-muted">Pending WhatsApp</div>
+                    <div className="h4 mb-0">{licensesQuery.data.stats.pendingWhatsapp}</div>
+                  </div>
+                </div>
+                <div className="col-md-3">
+                  <div className="card border-0 shadow-sm p-3">
+                    <div className="small text-muted">Active Licenses</div>
+                    <div className="h4 mb-0">{licensesQuery.data.stats.active}</div>
+                  </div>
+                </div>
+                <div className="col-md-3">
+                  <div className="card border-0 shadow-sm p-3">
+                    <div className="small text-muted">Transfers</div>
+                    <div className="h4 mb-0">{licensesQuery.data.stats.transfers}</div>
+                  </div>
+                </div>
+                <div className="col-md-3">
+                  <div className="card border-0 shadow-sm p-3">
+                    <div className="small text-muted">Total Records</div>
+                    <div className="h4 mb-0">{licensesQuery.data.stats.total}</div>
+                  </div>
+                </div>
+              </div>
+
+              <form
+                className="card border-0 shadow-sm p-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  saveWhatsappConfig.mutate({
+                    whatsappNumber: String(fd.get('whatsappNumber') ?? ''),
+                    paymentInstructions: String(fd.get('paymentInstructions') ?? ''),
+                  });
+                }}
+              >
+                <h2 className="h6 mb-2">WhatsApp Billing Configuration</h2>
+                <div className="row g-2 align-items-end">
+                  <div className="col-md-4">
+                    <label className="form-label small mb-1" htmlFor="waNumber">WhatsApp Business Number (with country code)</label>
+                    <input
+                      id="waNumber"
+                      name="whatsappNumber"
+                      className="form-control form-control-sm"
+                      placeholder="e.g. +919876543210"
+                      defaultValue={licensesQuery.data.whatsappConfig.whatsappNumber}
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label small mb-1" htmlFor="waInstructions">Payment Instructions (UPI / Bank details shown to schools)</label>
+                    <input
+                      id="waInstructions"
+                      name="paymentInstructions"
+                      className="form-control form-control-sm"
+                      placeholder="e.g. Pay via UPI id@bank and send screenshot on WhatsApp."
+                      defaultValue={licensesQuery.data.whatsappConfig.paymentInstructions}
+                    />
+                  </div>
+                  <div className="col-md-2">
+                    <button type="submit" className="btn btn-sm btn-primary w-100" disabled={saveWhatsappConfig.isPending}>
+                      Save WhatsApp
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              {licensesQuery.data.items.some((r) => r.status === 'pending') && (
+                <div className="card border-0 shadow-sm p-3">
+                  <h2 className="h6 mb-2">Pending WhatsApp Subscription Requests</h2>
+                  <div className="table-responsive">
+                    <table className="table table-sm align-middle mb-0">
+                      <thead>
+                        <tr>
+                          <th>Ref</th>
+                          <th>School</th>
+                          <th>Installation ID</th>
+                          <th>Plan / Duration</th>
+                          <th>Amount</th>
+                          <th>Contact</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {licensesQuery.data.items
+                          .filter((r) => r.status === 'pending')
+                          .map((r) => (
+                            <tr key={r.id}>
+                              <td><code>{r.requestCode}</code></td>
+                              <td>{r.school?.name ?? '—'}</td>
+                              <td><code className="small">{r.installationId}</code></td>
+                              <td>{r.planCode} ({r.durationDays}d)</td>
+                              <td>₹{r.amountInr}</td>
+                              <td className="small">{r.contactPhone ?? '—'}</td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-success py-0"
+                                  disabled={issueLicense.isPending}
+                                  onClick={() =>
+                                    issueLicense.mutate({
+                                      requestId: r.id,
+                                      installationId: r.installationId,
+                                      ...(r.planId ? { planId: r.planId } : { planName: r.planCode }),
+                                      durationDays: r.durationDays,
+                                      ...(r.clientDetails ? { clientDetails: r.clientDetails } : {}),
+                                    })
+                                  }
+                                >
+                                  Issue Key
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              <div className="row g-3">
+                <div className="col-lg-6">
+                  <form
+                    className="card border-0 shadow-sm p-3 h-100"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const customIso = issueDuration === 'custom' && issueCustomDate
+                        ? new Date(`${issueCustomDate}T23:59:59.000Z`).toISOString()
+                        : undefined;
+                      issueLicense.mutate({
+                        installationId: issueInstallId.trim(),
+                        ...(issuePlanId ? { planId: issuePlanId } : {}),
+                        ...(!issuePlanId && issuePlanName.trim() ? { planName: issuePlanName.trim() } : {}),
+                        ...(issueDuration !== 'custom' ? { durationDays: Number(issueDuration) } : {}),
+                        ...(customIso ? { customExpiry: customIso } : {}),
+                        ...(issueClientDetails.trim() ? { clientDetails: issueClientDetails.trim() } : {}),
+                      });
+                    }}
+                  >
+                    <h2 className="h6 mb-2">Issue Signed License Key (ECDSA P-256)</h2>
+                    <div className="mb-2">
+                      <label className="form-label small mb-1" htmlFor="issueInstallId">Installation ID</label>
+                      <input
+                        id="issueInstallId"
+                        className="form-control form-control-sm font-monospace"
+                        placeholder="SMS-INST-XXXX-XXXX-XXXX"
+                        value={issueInstallId}
+                        onChange={(e) => setIssueInstallId(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="row g-2 mb-2">
+                      <div className="col-md-6">
+                        <label className="form-label small mb-1" htmlFor="issuePlanId">Subscription Plan</label>
+                        <select
+                          id="issuePlanId"
+                          className="form-select form-select-sm"
+                          value={issuePlanId}
+                          onChange={(e) => setIssuePlanId(e.target.value)}
+                        >
+                          <option value="">Custom Plan Label</option>
+                          {plans.map((p) => (
+                            <option key={p.id} value={p.id}>{p.name} ({p.code})</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="col-md-6">
+                        <label className="form-label small mb-1" htmlFor="issuePlanName">Custom Plan Name</label>
+                        <input
+                          id="issuePlanName"
+                          className="form-control form-control-sm"
+                          placeholder="e.g. PRO"
+                          value={issuePlanName}
+                          onChange={(e) => setIssuePlanName(e.target.value)}
+                          disabled={Boolean(issuePlanId)}
+                        />
+                      </div>
+                    </div>
+                    <div className="mb-2">
+                      <label className="form-label small mb-1 d-block">Duration</label>
+                      <div className="btn-group btn-group-sm w-100" role="group">
+                        {(
+                          [
+                            ['31', '1 Month'],
+                            ['183', '6 Months'],
+                            ['365', '1 Year'],
+                            ['custom', 'Custom'],
+                          ] as const
+                        ).map(([val, label]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            className={`btn ${issueDuration === val ? 'btn-primary' : 'btn-outline-secondary'}`}
+                            onClick={() => setIssueDuration(val)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {issueDuration === 'custom' && (
+                      <div className="mb-2">
+                        <input
+                          type="date"
+                          className="form-control form-control-sm"
+                          value={issueCustomDate}
+                          onChange={(e) => setIssueCustomDate(e.target.value)}
+                          required
+                        />
+                      </div>
+                    )}
+                    <div className="mb-3">
+                      <input
+                        className="form-control form-control-sm"
+                        placeholder="Client details / notes (optional)"
+                        value={issueClientDetails}
+                        onChange={(e) => setIssueClientDetails(e.target.value)}
+                      />
+                    </div>
+                    <button type="submit" className="btn btn-sm btn-primary" disabled={issueLicense.isPending}>
+                      Generate License Key
+                    </button>
+
+                    {issuedResult && (
+                      <div className="alert alert-success mt-3 mb-0 small">
+                        <div className="d-flex justify-content-between align-items-center mb-1">
+                          <strong>Generated License Key</strong>
+                          <div className="d-flex gap-1">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-dark py-0"
+                              onClick={() => void navigator.clipboard?.writeText(issuedResult.licenseKey)}
+                            >
+                              Copy Key
+                            </button>
+                            {issuedResult.whatsappReplyUrl && (
+                              <a href={issuedResult.whatsappReplyUrl} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-success py-0">
+                                Send on WhatsApp
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                        <code className="d-block text-break mb-1">{issuedResult.licenseKey}</code>
+                        <div className="text-muted">Expires: {new Date(issuedResult.expiresAt).toLocaleDateString()}</div>
+                      </div>
+                    )}
+                  </form>
+                </div>
+
+                <div className="col-lg-6">
+                  <form
+                    className="card border-0 shadow-sm p-3 h-100"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const fd = new FormData(e.currentTarget);
+                      transferLicense.mutate({
+                        deactivationCode: String(fd.get('deactivationCode') ?? '').trim(),
+                        newInstallationId: String(fd.get('newInstallationId') ?? '').trim(),
+                        transferPolicy: String(fd.get('transferPolicy') ?? 'keep'),
+                      });
+                    }}
+                  >
+                    <h2 className="h6 mb-2">Transfer License to New Installation</h2>
+                    <div className="mb-2">
+                      <label className="form-label small mb-1" htmlFor="deactCode">Deactivation Code</label>
+                      <textarea
+                        id="deactCode"
+                        name="deactivationCode"
+                        rows={3}
+                        className="form-control form-control-sm font-monospace"
+                        placeholder="SMS-DEACT-... or ARS-DEACT-..."
+                        required
+                      />
+                    </div>
+                    <div className="mb-2">
+                      <label className="form-label small mb-1" htmlFor="newInstId">New Installation ID</label>
+                      <input
+                        id="newInstId"
+                        name="newInstallationId"
+                        className="form-control form-control-sm font-monospace"
+                        placeholder="SMS-INST-XXXX-XXXX-XXXX"
+                        required
+                      />
+                    </div>
+                    <div className="mb-3">
+                      <label className="form-label small mb-1" htmlFor="transferPolicy">Transfer Policy</label>
+                      <select id="transferPolicy" name="transferPolicy" className="form-select form-select-sm" defaultValue="keep">
+                        <option value="keep">Keep original expiry</option>
+                        <option value="reset">Reset (remaining days from today)</option>
+                      </select>
+                    </div>
+                    <button type="submit" className="btn btn-sm btn-primary" disabled={transferLicense.isPending}>
+                      Issue Replacement Key
+                    </button>
+
+                    {transferResult && (
+                      <div className="alert alert-info mt-3 mb-0 small">
+                        <div className="d-flex justify-content-between align-items-center mb-1">
+                          <strong>Replacement Key ({transferResult.policy})</strong>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-dark py-0"
+                            onClick={() => void navigator.clipboard?.writeText(transferResult.licenseKey)}
+                          >
+                            Copy Key
+                          </button>
+                        </div>
+                        <code className="d-block text-break mb-1">{transferResult.licenseKey}</code>
+                        <div className="text-muted">
+                          From {transferResult.oldInstallationId} → {transferResult.newInstallationId} · Expires {new Date(transferResult.expiresAt).toLocaleDateString()}
+                        </div>
+                      </div>
+                    )}
+                  </form>
+                </div>
+              </div>
+
+              <div className="card border-0 shadow-sm p-3">
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                  <h2 className="h6 mb-0">Issued License History</h2>
+                  <input
+                    className="form-control form-control-sm"
+                    style={{ maxWidth: 260 }}
+                    placeholder="Search installation ID, ref, plan..."
+                    value={licenseSearch}
+                    onChange={(e) => setLicenseSearch(e.target.value)}
+                  />
+                </div>
+                <div className="table-responsive">
+                  <table className="table table-sm align-middle mb-0">
+                    <thead>
+                      <tr>
+                        <th>Ref</th>
+                        <th>Installation ID</th>
+                        <th>Plan</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th>Expires</th>
+                        <th>Key</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {licensesQuery.data.items
+                        .filter((r) => {
+                          const q = licenseSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            r.installationId.toLowerCase().includes(q) ||
+                            r.requestCode.toLowerCase().includes(q) ||
+                            r.planCode.toLowerCase().includes(q) ||
+                            (r.school?.name ?? '').toLowerCase().includes(q)
+                          );
+                        })
+                        .map((r) => (
+                          <tr key={r.id}>
+                            <td><code>{r.requestCode}</code></td>
+                            <td><code className="small">{r.installationId}</code></td>
+                            <td>{r.planCode}</td>
+                            <td><span className="badge text-bg-light">{r.orderType}</span></td>
+                            <td><span className="badge text-bg-secondary">{r.status}</span></td>
+                            <td className="small">{r.expiresAt ? new Date(r.expiresAt).toLocaleDateString() : '—'}</td>
+                            <td>
+                              {r.issuedLicenseKey ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-secondary py-0"
+                                  onClick={() => {
+                                    void navigator.clipboard?.writeText(r.issuedLicenseKey!);
+                                    setNotice(`Copied key for ${r.requestCode}.`);
+                                  }}
+                                >
+                                  Copy
+                                </button>
+                              ) : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 

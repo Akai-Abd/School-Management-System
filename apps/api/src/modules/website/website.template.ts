@@ -53,6 +53,7 @@ export interface PublicSiteRenderInput {
     maxStaff: number;
     enabledModules: string[];
     priceMonthlyInr: number;
+    whatsappLinks?: { m1: string | null; m6: string | null; m12: string | null };
   }>;
   admissionFeedback?: { submitted?: boolean; error?: string | null };
   loginUrl: string;
@@ -529,6 +530,16 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
               const moduleBadges = p.enabledModules
                 .map((m) => `<span class="badge-soft bg-primary-subtle text-primary text-capitalize">${escapeHtml(m.replace(/_/g, ' '))}</span>`)
                 .join('');
+              const waHtml = p.whatsappLinks?.m1
+                ? `<div class="d-grid gap-2 mt-auto">
+      <div class="btn-group btn-group-sm" role="group" aria-label="Subscribe via WhatsApp">
+        <a href="${escapeHtml(p.whatsappLinks.m1)}" target="_blank" rel="noopener noreferrer" class="btn btn-success"><i class="bi bi-whatsapp me-1"></i>1 Mo</a>
+        ${p.whatsappLinks.m6 ? `<a href="${escapeHtml(p.whatsappLinks.m6)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-success">6 Mo</a>` : ''}
+        ${p.whatsappLinks.m12 ? `<a href="${escapeHtml(p.whatsappLinks.m12)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-success">1 Yr</a>` : ''}
+      </div>
+      <a href="${escapeHtml(loginUrl)}" class="btn btn-outline-primary btn-sm">Sign In &amp; Activate License</a>
+    </div>`
+                : `<a href="${escapeHtml(loginUrl)}" class="btn btn-primary w-100 mt-auto">Choose Plan &amp; Sign In</a>`;
               return `<div class="col-md-6 col-lg-4">
   <div class="feature-card feature-card-hover h-100 d-flex flex-column">
     <div class="d-flex justify-content-between align-items-center mb-2">
@@ -542,7 +553,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
     </ul>
     <div class="small text-muted fw-semibold mb-2">Included Modules (${p.enabledModules.length})</div>
     <div class="d-flex flex-wrap gap-1 mb-4">${moduleBadges || '<span class="text-muted small">Core modules</span>'}</div>
-    <a href="${escapeHtml(loginUrl)}" class="btn btn-primary w-100 mt-auto">Choose Plan &amp; Sign In</a>
+    ${waHtml}
   </div>
 </div>`;
             })

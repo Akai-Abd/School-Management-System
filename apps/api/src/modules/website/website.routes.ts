@@ -17,6 +17,7 @@ import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
 import { nextDocumentNumber, prisma } from '../../lib/prisma.js';
 import { assertSchoolQuota } from '../../lib/subscription.js';
+import { buildWhatsappUrl, getWhatsappBillingConfig } from '../../lib/license.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
 import { escapeHtml, renderPublicSchoolSite, sanitizeRichHtml } from './website.template.js';
@@ -458,7 +459,7 @@ publicWebsiteRouter.get('/:schoolSlug/:pageSlug?', async (req, res, next) => {
     });
     if (!school) throw Errors.notFound('School website not found');
 
-    const [page, studentsCount, teachersCount, classesCount, booksCount, teacherRows, classRows, planRows] = await Promise.all([
+    const [page, studentsCount, teachersCount, classesCount, booksCount, teacherRows, classRows, planRows, waConfig] = await Promise.all([
       prisma.websitePage.findFirst({
         where: { schoolId: school.id, slug: pageSlug, status: 'published' },
         select: { title: true, contentHtml: true, seoTitle: true, seoDescription: true },
@@ -524,6 +525,7 @@ publicWebsiteRouter.get('/:schoolSlug/:pageSlug?', async (req, res, next) => {
             orderBy: { priceMonthlyInr: 'asc' },
           })
         : [],
+      needsPlans ? getWhatsappBillingConfig() : null,
     ]);
 
     if (req.params.pageSlug && !page && !BUILTIN_PUBLIC_SLUGS.has(pageSlug)) {
@@ -555,16 +557,36 @@ publicWebsiteRouter.get('/:schoolSlug/:pageSlug?', async (req, res, next) => {
       classes: classRows,
       announcements: Array.isArray(school.websiteAnnouncements) ? school.websiteAnnouncements : [],
       events: Array.isArray(school.websiteEvents) ? school.websiteEvents : [],
-      plans: planRows.map((p) => ({
-        code: p.code,
-        name: p.name,
-        maxStudents: p.maxStudents,
-        maxStaff: p.maxStaff,
-        enabledModules: Array.isArray(p.enabledModulesJson)
-          ? p.enabledModulesJson.filter((m): m is string => typeof m === 'string')
-          : [],
-        priceMonthlyInr: Number(p.priceMonthlyInr),
-      })),
+      plans: planRows.map((p) => {
+        const monthly = Number(p.priceMonthlyInr);
+        const waLinks = waConfig?.whatsappNumber && monthly > 0
+          ? {
+              m1: buildWhatsappUrl(
+                waConfig.whatsappNumber,
+                `Hello! I want to subscribe to *${p.name}* (${p.code}) for 1 Month (INR ${monthly}). Please share payment details and License Code.`,
+              ),
+              m6: buildWhatsappUrl(
+                waConfig.whatsappNumber,
+                `Hello! I want to subscribe to *${p.name}* (${p.code}) for 6 Months (INR ${monthly * 6}). Please share payment details and License Code.`,
+              ),
+              m12: buildWhatsappUrl(
+                waConfig.whatsappNumber,
+                `Hello! I want to subscribe to *${p.name}* (${p.code}) for 1 Year (INR ${monthly * 12}). Please share payment details and License Code.`,
+              ),
+            }
+          : undefined;
+        return {
+          code: p.code,
+          name: p.name,
+          maxStudents: p.maxStudents,
+          maxStaff: p.maxStaff,
+          enabledModules: Array.isArray(p.enabledModulesJson)
+            ? p.enabledModulesJson.filter((m): m is string => typeof m === 'string')
+            : [],
+          priceMonthlyInr: monthly,
+          whatsappLinks: waLinks,
+        };
+      }),
       admissionFeedback: pageSlug === 'admissions' || pageSlug === 'contact'
         ? { submitted: req.query.submitted === '1', error: errorMsg }
         : undefined,

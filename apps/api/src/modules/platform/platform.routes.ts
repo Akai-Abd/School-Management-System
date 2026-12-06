@@ -1,16 +1,32 @@
+import crypto from 'node:crypto';
 import argon2 from 'argon2';
 import { Router } from 'express';
 import {
   CONFIGURABLE_MODULE_KEYS,
   createPlanSchema,
   createSupportGrantSchema,
+  issuePlatformLicenseSchema,
   onboardSchoolSchema,
   SYSTEM_ROLE_KEYS,
+  transferPlatformLicenseSchema,
   updateSchoolStatusSchema,
   updateSchoolSubscriptionSchema,
+  updateWhatsappConfigSchema,
 } from '@school-erp/contracts';
 import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
+import {
+  buildSignedLicenseKey,
+  buildWhatsappUrl,
+  DAY_MS,
+  getPlatformLicenseKeypair,
+  getSchoolInstallationId,
+  getWhatsappBillingConfig,
+  hashLicenseKey,
+  parseDeactivationCode,
+  saveWhatsappBillingConfig,
+  verifySignedLicenseKey,
+} from '../../lib/license.js';
 import { prisma } from '../../lib/prisma.js';
 import { syncSchoolModulesForPlan } from '../../lib/subscription.js';
 import { requireAuth, requireCsrf, requirePlatformAdmin } from '../../middleware/auth.js';
@@ -78,6 +94,7 @@ platformRouter.get('/schools', async (_req, res, next) => {
     const staffBySchool = new Map(staffCounts.map((r) => [r.schoolId, r._count._all]));
     const items = schools.map((s) => ({
       ...s,
+      installationId: getSchoolInstallationId(s.id),
       usage: {
         students: studentsBySchool.get(s.id) ?? 0,
         staff: staffBySchool.get(s.id) ?? 0,
@@ -295,6 +312,295 @@ platformRouter.get('/audit-logs', async (_req, res, next) => {
   try {
     const items = await prisma.platformAuditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
     res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+platformRouter.get('/whatsapp-config', async (_req, res, next) => {
+  try {
+    res.json(await getWhatsappBillingConfig());
+  } catch (err) {
+    next(err);
+  }
+});
+
+platformRouter.put('/whatsapp-config', requireCsrf, validateBody(updateWhatsappConfigSchema), async (req, res, next) => {
+  try {
+    const saved = await saveWhatsappBillingConfig(req.body);
+    await prisma.platformAuditLog.create({
+      data: {
+        actorUserId: req.auth!.userId,
+        action: 'platform.whatsapp_config_updated',
+        metadata: { whatsappNumber: saved.whatsappNumber },
+      },
+    });
+    res.json(saved);
+  } catch (err) {
+    next(err);
+  }
+});
+
+platformRouter.get('/licenses', async (_req, res, next) => {
+  try {
+    const [items, whatsappConfig, keypair] = await Promise.all([
+      prisma.subscriptionLicense.findMany({
+        include: {
+          school: { select: { id: true, name: true, slug: true } },
+          plan: { select: { id: true, code: true, name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 150,
+      }),
+      getWhatsappBillingConfig(),
+      getPlatformLicenseKeypair(),
+    ]);
+
+    const nowMs = Date.now();
+    const stats = {
+      total: items.length,
+      pendingWhatsapp: items.filter((r) => r.status === 'pending').length,
+      active: items.filter((r) => (r.status === 'issued' || r.status === 'activated') && (!r.expiresAt || r.expiresAt.getTime() > nowMs)).length,
+      transfers: items.filter((r) => r.orderType === 'transfer').length,
+    };
+
+    res.json({ items, stats, whatsappConfig, publicJwk: keypair.publicJwk });
+  } catch (err) {
+    next(err);
+  }
+});
+
+platformRouter.post('/licenses/issue', requireCsrf, validateBody(issuePlatformLicenseSchema), async (req, res, next) => {
+  try {
+    const { installationId, planId, planName, durationDays, customExpiry, clientDetails, requestId } = req.body;
+    const now = new Date();
+    const expiryMs = customExpiry ? new Date(customExpiry).getTime() : now.getTime() + durationDays * DAY_MS;
+    if (!Number.isFinite(expiryMs) || expiryMs <= now.getTime()) {
+      throw Errors.badRequest('License expiry must be in the future');
+    }
+
+    const [plan, existingRequest, allSchools, keypair] = await Promise.all([
+      planId ? prisma.subscriptionPlan.findUnique({ where: { id: planId } }) : null,
+      requestId ? prisma.subscriptionLicense.findUnique({ where: { id: requestId } }) : null,
+      prisma.school.findMany({ where: { deletedAt: null }, select: { id: true, name: true } }),
+      getPlatformLicenseKeypair(),
+    ]);
+
+    if (planId && !plan) throw Errors.notFound('Subscription plan not found');
+    if (requestId && !existingRequest) throw Errors.notFound('WhatsApp subscription request not found');
+    if (existingRequest && existingRequest.installationId !== installationId) {
+      throw Errors.badRequest('Installation ID does not match the WhatsApp request');
+    }
+
+    const resolvedPlanLabel = plan?.name ?? planName ?? 'License';
+    const resolvedPlanCode = plan?.code ?? planName ?? 'CUSTOM';
+    const matchedSchool = allSchools.find((s) => getSchoolInstallationId(s.id) === installationId);
+
+    const licenseKey = buildSignedLicenseKey(
+      {
+        installationId,
+        expiry: expiryMs,
+        plan: resolvedPlanCode,
+        planCode: plan?.code,
+        clientDetails: clientDetails ?? matchedSchool?.name,
+      },
+      keypair.privateKey,
+    );
+    const keyHash = hashLicenseKey(licenseKey);
+    const expiresAt = new Date(expiryMs);
+    const computedDays = Math.max(1, Math.round((expiryMs - now.getTime()) / DAY_MS));
+
+    const record = await prisma.$transaction(async (tx) => {
+      const saved = existingRequest
+        ? await tx.subscriptionLicense.update({
+            where: { id: existingRequest.id },
+            data: {
+              planId: plan?.id ?? existingRequest.planId,
+              planCode: resolvedPlanCode,
+              durationDays: computedDays,
+              clientDetails: clientDetails ?? existingRequest.clientDetails,
+              status: 'issued',
+              licenseKeyHash: keyHash,
+              issuedLicenseKey: licenseKey,
+              expiresAt,
+              issuedAt: now,
+              issuedByUserId: req.auth!.userId,
+            },
+          })
+        : await tx.subscriptionLicense.create({
+            data: {
+              schoolId: matchedSchool?.id ?? null,
+              planId: plan?.id ?? null,
+              requestCode: `LIC-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+              installationId,
+              planCode: resolvedPlanCode,
+              durationDays: computedDays,
+              amountInr: plan ? Math.round((Number(plan.priceMonthlyInr) * computedDays) / 30) : 0,
+              clientDetails: clientDetails ?? matchedSchool?.name ?? null,
+              orderType: 'issue',
+              status: 'issued',
+              licenseKeyHash: keyHash,
+              issuedLicenseKey: licenseKey,
+              expiresAt,
+              issuedAt: now,
+              issuedByUserId: req.auth!.userId,
+            },
+          });
+
+      await tx.platformAuditLog.create({
+        data: {
+          actorUserId: req.auth!.userId,
+          schoolId: saved.schoolId,
+          action: 'platform.license_issued',
+          metadata: {
+            licenseId: saved.id,
+            requestCode: saved.requestCode,
+            installationId,
+            planCode: resolvedPlanCode,
+            expiresAt: expiresAt.toISOString(),
+          },
+        },
+      });
+      return saved;
+    });
+
+    const whatsappMessage = [
+      `Your *${resolvedPlanLabel}* (${resolvedPlanCode}) license is ready!`,
+      `Request Ref: ${record.requestCode}`,
+      `Installation ID: ${installationId}`,
+      `Expires: ${expiresAt.toISOString().slice(0, 10)}`,
+      `License Code:`,
+      licenseKey,
+      `Paste this code in Settings -> Subscription -> Activate License Code.`,
+    ].join('\n');
+
+    res.status(201).json({
+      license: record,
+      licenseKey,
+      expiresAt: expiresAt.toISOString(),
+      whatsappMessage,
+      whatsappReplyUrl: buildWhatsappUrl(record.contactPhone, whatsappMessage),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+platformRouter.post('/licenses/transfer', requireCsrf, validateBody(transferPlatformLicenseSchema), async (req, res, next) => {
+  try {
+    const { deactivationCode, newInstallationId, transferPolicy } = req.body;
+    let deact;
+    try {
+      deact = parseDeactivationCode(deactivationCode);
+    } catch (err) {
+      throw Errors.badRequest(err instanceof Error ? err.message : 'Invalid deactivation code');
+    }
+
+    const keypair = await getPlatformLicenseKeypair();
+    const verified = verifySignedLicenseKey(deact.oldLicenseKey, {
+      publicKey: keypair.publicKey,
+      nowMs: 0,
+    });
+    if (!verified.payload || verified.status === 'invalid_signature' || verified.status === 'malformed') {
+      throw Errors.badRequest('Old license signature is invalid — refusing replacement');
+    }
+
+    const oldPayload = verified.payload;
+    if (oldPayload.installationId !== deact.oldInstallationId) {
+      throw Errors.badRequest('Deactivation installation ID does not match signed license');
+    }
+
+    const nowMs = Date.now();
+    const remainingDays = Math.max(0, Math.round((oldPayload.expiry - nowMs) / DAY_MS));
+    const newExpiry = transferPolicy === 'keep' ? oldPayload.expiry : nowMs + remainingDays * DAY_MS;
+    if (newExpiry <= nowMs) {
+      throw Errors.badRequest('Old license has no remaining time — issue a fresh license instead');
+    }
+
+    const oldHash = hashLicenseKey(deact.oldLicenseKey);
+    const transferMarker = `[src:${oldHash.slice(0, 12)}]`;
+    const alreadyTransferred = await prisma.subscriptionLicense.findFirst({
+      where: { orderType: 'transfer', clientDetails: { contains: transferMarker } },
+      select: { id: true },
+    });
+    if (alreadyTransferred) {
+      throw Errors.conflict('This deactivation code has already been used for a license transfer');
+    }
+
+    const allSchools = await prisma.school.findMany({ where: { deletedAt: null }, select: { id: true, name: true } });
+    const targetSchool = allSchools.find((s) => getSchoolInstallationId(s.id) === newInstallationId);
+    const matchedPlan = await prisma.subscriptionPlan.findFirst({
+      where: {
+        OR: [
+          { code: { equals: oldPayload.planCode ?? oldPayload.plan, mode: 'insensitive' } },
+          { name: { equals: oldPayload.plan, mode: 'insensitive' } },
+        ],
+      },
+    });
+
+    const newKey = buildSignedLicenseKey(
+      {
+        installationId: newInstallationId,
+        expiry: newExpiry,
+        plan: oldPayload.plan,
+        planCode: oldPayload.planCode ?? matchedPlan?.code,
+        clientDetails: `Transfer from ${deact.oldInstallationId}`,
+      },
+      keypair.privateKey,
+    );
+    const newHash = hashLicenseKey(newKey);
+    const expiresAt = new Date(newExpiry);
+
+    const record = await prisma.$transaction(async (tx) => {
+      await tx.subscriptionLicense.updateMany({
+        where: { licenseKeyHash: oldHash },
+        data: { status: 'revoked', revokedAt: new Date() },
+      });
+
+      const created = await tx.subscriptionLicense.create({
+        data: {
+          schoolId: targetSchool?.id ?? null,
+          planId: matchedPlan?.id ?? null,
+          requestCode: `TRF-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+          installationId: newInstallationId,
+          planCode: matchedPlan?.code ?? oldPayload.plan,
+          durationDays: Math.max(1, remainingDays),
+          clientDetails: `Transfer from ${deact.oldInstallationId} ${transferMarker}`,
+          orderType: 'transfer',
+          status: 'issued',
+          licenseKeyHash: newHash,
+          issuedLicenseKey: newKey,
+          expiresAt,
+          issuedAt: new Date(),
+          issuedByUserId: req.auth!.userId,
+        },
+      });
+
+      await tx.platformAuditLog.create({
+        data: {
+          actorUserId: req.auth!.userId,
+          schoolId: targetSchool?.id ?? null,
+          action: 'platform.license_transferred',
+          metadata: {
+            oldInstallationId: deact.oldInstallationId,
+            newInstallationId,
+            policy: transferPolicy,
+            expiresAt: expiresAt.toISOString(),
+          },
+        },
+      });
+      return created;
+    });
+
+    res.status(201).json({
+      license: record,
+      licenseKey: newKey,
+      oldInstallationId: deact.oldInstallationId,
+      newInstallationId,
+      plan: oldPayload.plan,
+      policy: transferPolicy,
+      expiresAt: expiresAt.toISOString(),
+    });
   } catch (err) {
     next(err);
   }

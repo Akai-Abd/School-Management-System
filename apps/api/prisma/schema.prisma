@@ -160,6 +160,7 @@ model School {
   admissionApplications    AdmissionApplication[]
   contactInquiries         ContactInquiry[]
   subscription             SchoolSubscription?
+  subscriptionLicenses     SubscriptionLicense[]
   supportAccessGrants      SupportAccessGrant[]
   staffSalaryStructures    StaffSalaryStructure[]
   payrollRuns              PayrollRun[]
@@ -2134,6 +2135,7 @@ model SubscriptionPlan {
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   subscriptions SchoolSubscription[]
+  licenses      SubscriptionLicense[]
 
   @@map("subscription_plans")
 }
@@ -2146,12 +2148,44 @@ model SchoolSubscription {
   startsAt               DateTime           @default(now()) @map("starts_at") @db.Timestamptz
   endsAt                 DateTime?          @map("ends_at") @db.Timestamptz
   razorpaySubscriptionId String?            @unique @map("razorpay_subscription_id")
+  activeLicenseKey       String?            @map("active_license_key")
   updatedAt              DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
   school School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   plan   SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
 
   @@map("school_subscriptions")
+}
+
+model SubscriptionLicense {
+  id               String    @id @default(uuid()) @db.Uuid
+  schoolId         String?   @map("school_id") @db.Uuid
+  planId           String?   @map("plan_id") @db.Uuid
+  requestCode      String    @unique @map("request_code")
+  installationId   String    @map("installation_id")
+  planCode         String    @map("plan_code")
+  durationDays     Int       @map("duration_days")
+  amountInr        Decimal   @default(0) @map("amount_inr") @db.Decimal(10, 2)
+  contactPhone     String?   @map("contact_phone")
+  clientDetails    String?   @map("client_details")
+  orderType        String    @default("issue") @map("order_type")
+  status           String    @default("pending")
+  licenseKeyHash   String?   @unique @map("license_key_hash")
+  issuedLicenseKey String?   @map("issued_license_key")
+  expiresAt        DateTime? @map("expires_at") @db.Timestamptz
+  issuedAt         DateTime? @map("issued_at") @db.Timestamptz
+  activatedAt      DateTime? @map("activated_at") @db.Timestamptz
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz
+  issuedByUserId   String?   @map("issued_by_user_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  school School?           @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  plan   SubscriptionPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, createdAt])
+  @@index([installationId])
+  @@index([status, createdAt])
+  @@map("subscription_licenses")
 }
 
 model BillingWebhookEvent {

@@ -41,6 +41,45 @@ export const createSupportGrantSchema = z.object({
 });
 
 export const verifyLicenseSchema = z.object({
-  payload: z.string().min(10),
-  signature: z.string().min(16),
+  payload: z.string().min(10).optional(),
+  signature: z.string().min(16).optional(),
+  licenseKey: z.string().min(16).optional(),
+}).refine((v) => Boolean(v.licenseKey || (v.payload && v.signature)), {
+  message: 'Provide licenseKey or both payload and signature',
+});
+
+export const installationIdRegex = /^(ARS|SMS)-INST(-[A-Z0-9]{4}){3}$/;
+
+export const whatsappCheckoutRequestSchema = z.object({
+  planId: z.string().uuid(),
+  durationMonths: z.union([z.literal(1), z.literal(6), z.literal(12)]).default(1),
+  contactPhone: z.string().trim().min(7).max(24).optional(),
+  notes: z.string().trim().max(240).optional(),
+});
+
+export const activateLicenseSchema = z.object({
+  licenseKey: z.string().trim().min(20).max(4096),
+});
+
+export const issuePlatformLicenseSchema = z.object({
+  installationId: z.string().trim().regex(installationIdRegex, 'Invalid Installation ID format'),
+  planId: z.string().uuid().optional(),
+  planName: z.string().trim().min(2).max(100).optional(),
+  durationDays: z.coerce.number().int().min(1).max(3650).default(31),
+  customExpiry: z.string().datetime().optional(),
+  clientDetails: z.string().trim().max(200).optional(),
+  requestId: z.string().uuid().optional(),
+}).refine((v) => Boolean(v.planId || v.planName), {
+  message: 'Select a subscription plan or provide a planName',
+});
+
+export const transferPlatformLicenseSchema = z.object({
+  deactivationCode: z.string().trim().min(20).max(8192),
+  newInstallationId: z.string().trim().regex(installationIdRegex, 'Invalid new Installation ID format'),
+  transferPolicy: z.enum(['keep', 'reset']).default('keep'),
+});
+
+export const updateWhatsappConfigSchema = z.object({
+  whatsappNumber: z.string().trim().min(7).max(24).or(z.literal('')),
+  paymentInstructions: z.string().trim().max(500).default(''),
 });

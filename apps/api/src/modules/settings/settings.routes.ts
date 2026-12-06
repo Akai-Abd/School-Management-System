@@ -9,7 +9,12 @@ import {
 import { env } from '../../config/env.js';
 import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
-import { verifyOfflineLicense } from '../../lib/license.js';
+import {
+  getSchoolInstallationId,
+  getVerificationPublicKey,
+  verifyOfflineLicense,
+  verifySignedLicenseKey,
+} from '../../lib/license.js';
 import { prisma } from '../../lib/prisma.js';
 import { requireAuth, requireCsrf, requirePermission, requireSchoolContext, resolveEnabledModules } from '../../middleware/auth.js';
 import { validateBody, validateQuery } from '../../middleware/validate.js';
@@ -247,6 +252,15 @@ settingsRouter.get('/export.json', requirePermission('schools.export'), async (r
 
 settingsRouter.post('/license/verify', requireCsrf, requirePermission('schools.manage'), validateBody(verifyLicenseSchema), async (req, res, next) => {
   try {
+    if (req.body.licenseKey) {
+      const publicKey = await getVerificationPublicKey();
+      const result = verifySignedLicenseKey(req.body.licenseKey, {
+        publicKey,
+        expectedInstallationId: getSchoolInstallationId(req.auth!.activeSchoolId!),
+      });
+      res.json(result);
+      return;
+    }
     const result = verifyOfflineLicense(req.body.payload, req.body.signature);
     res.json(result);
   } catch (err) {
