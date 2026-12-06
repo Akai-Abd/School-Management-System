@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiClientError } from '../../api/client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
+import { useAuth } from '../../context/AuthContext';
 
 interface HomeworkItem {
   id: string;
@@ -12,16 +13,18 @@ interface HomeworkItem {
 }
 
 export function HomeworkPage() {
+  const { hasPermission, isModuleEnabled } = useAuth();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
+  const canViewAcademic = hasPermission('academic.view') && isModuleEnabled('academic');
 
   const hwQuery = useQuery({
     queryKey: ['homework'],
     queryFn: () => apiFetch<{ items: HomeworkItem[] }>('/api/v1/homework'),
   });
-  const yearsQuery = useQuery({ queryKey: ['academic', 'years'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/years') });
-  const classesQuery = useQuery({ queryKey: ['academic', 'classes'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; sections: Array<{ id: string; name: string }> }> }>('/api/v1/academic/classes') });
-  const subjectsQuery = useQuery({ queryKey: ['academic', 'subjects'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/subjects') });
+  const yearsQuery = useQuery({ queryKey: ['academic', 'years'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/years'), enabled: canViewAcademic });
+  const classesQuery = useQuery({ queryKey: ['academic', 'classes'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; sections: Array<{ id: string; name: string }> }> }>('/api/v1/academic/classes'), enabled: canViewAcademic });
+  const subjectsQuery = useQuery({ queryKey: ['academic', 'subjects'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/subjects'), enabled: canViewAcademic });
 
   const createHw = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/v1/homework', { method: 'POST', body: JSON.stringify(body) }),

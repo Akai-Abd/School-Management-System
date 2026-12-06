@@ -40,9 +40,10 @@ interface WebsiteResponse {
 }
 
 export function WebsitePage() {
-  const { activeMembership } = useAuth();
+  const { activeMembership, hasPermission, isModuleEnabled } = useAuth();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
+  const canViewAcademic = hasPermission('academic.view') && isModuleEnabled('academic');
 
   const webQuery = useQuery({
     queryKey: ['website'],
@@ -51,10 +52,12 @@ export function WebsitePage() {
   const yearsQuery = useQuery({
     queryKey: ['academic', 'years'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/years'),
+    enabled: canViewAcademic,
   });
   const classesQuery = useQuery({
     queryKey: ['academic', 'classes'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; sections: Array<{ id: string; name: string }> }> }>('/api/v1/academic/classes'),
+    enabled: canViewAcademic,
   });
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['website'] });

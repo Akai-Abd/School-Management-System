@@ -183,6 +183,15 @@ export function DashboardPage() {
     );
   }
 
+  if (!activeMembership && session?.user.isPlatformAdmin && session.appMode !== 'saas') {
+    return (
+      <EmptyState
+        title="Standalone Mode Active"
+        description="Platform Superadmin mode requires APP_MODE=saas (or assign a school membership to this account)."
+      />
+    );
+  }
+
   const m = summaryQuery.data?.metrics;
   const fmt = new Intl.NumberFormat();
   const roleLabel =

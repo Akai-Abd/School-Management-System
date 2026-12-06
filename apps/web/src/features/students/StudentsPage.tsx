@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiClientError } from '../../api/client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
+import { useAuth } from '../../context/AuthContext';
 
 interface StudentItem {
   id: string;
@@ -26,11 +27,14 @@ interface SchoolClass {
 }
 
 export function StudentsPage() {
+  const { hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [classId, setClassId] = useState('');
   const [csvText, setCsvText] = useState('');
+
+  const canViewAcademic = hasPermission('academic.view');
 
   const studentsQuery = useQuery({
     queryKey: ['students', search],
@@ -39,10 +43,12 @@ export function StudentsPage() {
   const yearsQuery = useQuery({
     queryKey: ['academic', 'years'],
     queryFn: () => apiFetch<{ items: AcademicYear[] }>('/api/v1/academic/years'),
+    enabled: canViewAcademic,
   });
   const classesQuery = useQuery({
     queryKey: ['academic', 'classes'],
     queryFn: () => apiFetch<{ items: SchoolClass[] }>('/api/v1/academic/classes'),
+    enabled: canViewAcademic,
   });
 
   const admitStudent = useMutation({

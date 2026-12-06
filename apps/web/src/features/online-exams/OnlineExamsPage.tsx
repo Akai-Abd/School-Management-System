@@ -2,14 +2,20 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiClientError } from '../../api/client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
+import { useAuth } from '../../context/AuthContext';
 
 export function OnlineExamsPage() {
+  const { hasPermission, isModuleEnabled } = useAuth();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
 
   const banksQuery = useQuery({ queryKey: ['online-exams', 'banks'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; questions: Array<{ id: string }> }> }>('/api/v1/online-exams/banks') });
   const examsQuery = useQuery({ queryKey: ['online-exams'], queryFn: () => apiFetch<{ items: Array<{ id: string; title: string; durationMinutes: number; startsAt: string; endsAt: string; attempts: Array<{ id: string }> }> }>('/api/v1/online-exams') });
-  const subjectsQuery = useQuery({ queryKey: ['academic', 'subjects'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/subjects') });
+  const subjectsQuery = useQuery({
+    queryKey: ['academic', 'subjects'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/subjects'),
+    enabled: hasPermission('academic.view') && isModuleEnabled('academic'),
+  });
 
   const createBank = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/v1/online-exams/banks', { method: 'POST', body: JSON.stringify(body) }),

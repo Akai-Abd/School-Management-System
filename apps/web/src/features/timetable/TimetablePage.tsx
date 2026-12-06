@@ -2,10 +2,14 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiClientError } from '../../api/client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
+import { useAuth } from '../../context/AuthContext';
 
 export function TimetablePage() {
+  const { hasPermission, isModuleEnabled } = useAuth();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
+  const canViewAcademic = hasPermission('academic.view') && isModuleEnabled('academic');
+  const canViewStaff = hasPermission('staff.view') && isModuleEnabled('staff');
 
   const periodsQuery = useQuery({
     queryKey: ['timetable', 'periods'],
@@ -15,10 +19,10 @@ export function TimetablePage() {
     queryKey: ['timetable', 'entries'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; dayOfWeek: number; period: { name: string; startTime: string; endTime: string }; classroom: { name: string } | null }> }>('/api/v1/timetable/entries'),
   });
-  const yearsQuery = useQuery({ queryKey: ['academic', 'years'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/years') });
-  const classesQuery = useQuery({ queryKey: ['academic', 'classes'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; sections: Array<{ id: string; name: string }> }> }>('/api/v1/academic/classes') });
-  const subjectsQuery = useQuery({ queryKey: ['academic', 'subjects'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/subjects') });
-  const staffQuery = useQuery({ queryKey: ['staff', 'tt'], queryFn: () => apiFetch<{ items: Array<{ id: string; fullName: string }> }>('/api/v1/staff') });
+  const yearsQuery = useQuery({ queryKey: ['academic', 'years'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/years'), enabled: canViewAcademic });
+  const classesQuery = useQuery({ queryKey: ['academic', 'classes'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; sections: Array<{ id: string; name: string }> }> }>('/api/v1/academic/classes'), enabled: canViewAcademic });
+  const subjectsQuery = useQuery({ queryKey: ['academic', 'subjects'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/subjects'), enabled: canViewAcademic });
+  const staffQuery = useQuery({ queryKey: ['staff', 'tt'], queryFn: () => apiFetch<{ items: Array<{ id: string; fullName: string }> }>('/api/v1/staff'), enabled: canViewStaff });
 
   const addPeriod = useMutation({
     mutationFn: (body: Record<string, unknown>) =>

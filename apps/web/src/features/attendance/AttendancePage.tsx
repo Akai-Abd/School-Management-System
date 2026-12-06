@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiClientError } from '../../api/client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
+import { useAuth } from '../../context/AuthContext';
 
 interface LeaveItem {
   id: string;
@@ -20,11 +21,16 @@ interface SummaryItem {
 }
 
 export function AttendancePage() {
+  const { hasPermission, isModuleEnabled } = useAuth();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
   const [sectionId, setSectionId] = useState('');
   const [yearId, setYearId] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+
+  const canViewStudents = hasPermission('students.view') && isModuleEnabled('students');
+  const canViewAcademic = hasPermission('academic.view') && isModuleEnabled('academic');
+  const canViewStaff = hasPermission('staff.view') && isModuleEnabled('staff');
 
   const studentsQuery = useQuery({
     queryKey: ['students', 'att'],
@@ -32,14 +38,17 @@ export function AttendancePage() {
       apiFetch<{ items: Array<{ id: string; admissionNumber: string; firstName: string; lastName: string; enrollments: Array<{ section: { id: string }; academicYear: { id: string } }> }> }>(
         '/api/v1/students',
       ),
+    enabled: canViewStudents,
   });
   const classesQuery = useQuery({
     queryKey: ['academic', 'classes'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; sections: Array<{ id: string; name: string }> }> }>('/api/v1/academic/classes'),
+    enabled: canViewAcademic,
   });
   const yearsQuery = useQuery({
     queryKey: ['academic', 'years'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/years'),
+    enabled: canViewAcademic,
   });
   const summaryQuery = useQuery({
     queryKey: ['attendance', 'summary'],
@@ -48,10 +57,12 @@ export function AttendancePage() {
   const staffQuery = useQuery({
     queryKey: ['staff', 'att'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; employeeCode: string; fullName: string }> }>('/api/v1/staff?limit=100'),
+    enabled: canViewStaff,
   });
   const staffAttendanceQuery = useQuery({
     queryKey: ['attendance', 'staff', date],
     queryFn: () => apiFetch<{ items: Array<{ staffId: string; status: string }> }>(`/api/v1/attendance/staff?date=${date}`),
+    enabled: canViewStaff,
   });
   const leavesQuery = useQuery({
     queryKey: ['attendance', 'leaves'],
@@ -93,8 +104,10 @@ export function AttendancePage() {
     },
   });
 
-  if (studentsQuery.isLoading || classesQuery.isLoading) return <LoadingState label="Loading attendance..." />;
-  if (studentsQuery.isError) return <ErrorState message="Could not load attendance data." />;
+  if (summaryQuery.isLoading || leavesQuery.isLoading || (canViewStudents && studentsQuery.isLoading)) {
+    return <LoadingState label="Loading attendance..." />;
+  }
+  if (summaryQuery.isError || leavesQuery.isError) return <ErrorState message="Could not load attendance data." />;
 
   const students = (studentsQuery.data?.items ?? []).filter(
     (s) => !sectionId || s.enrollments.some((e) => e.section.id === sectionId),

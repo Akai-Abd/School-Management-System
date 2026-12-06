@@ -447,11 +447,20 @@ export async function seedDemoShowcaseData() {
     });
   }
 
-  const parentUser = await prisma.user.findFirst({ where: { email: 'parent@school.local', deletedAt: null } });
+  const [parentUser, studentUser] = await Promise.all([
+    prisma.user.findFirst({ where: { email: 'parent@school.local', deletedAt: null } }),
+    prisma.user.findFirst({ where: { email: 'student@school.local', deletedAt: null } }),
+  ]);
   const firstStudent = await prisma.student.findFirst({
     where: { schoolId: school.id, deletedAt: null },
     orderBy: { admissionNumber: 'asc' },
   });
+  if (studentUser && firstStudent && !firstStudent.userId) {
+    await prisma.student.update({
+      where: { id: firstStudent.id },
+      data: { userId: studentUser.id },
+    });
+  }
   if (parentUser && firstStudent) {
     let guardian = await prisma.guardian.findFirst({
       where: { schoolId: school.id, userId: parentUser.id, deletedAt: null },

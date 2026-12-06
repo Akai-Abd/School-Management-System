@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiClientError } from '../../api/client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
+import { useAuth } from '../../context/AuthContext';
 
 interface StaffItem {
   id: string;
@@ -40,6 +41,7 @@ interface PayrollRunItem {
 }
 
 export function StaffPage() {
+  const { hasPermission, isModuleEnabled } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -60,6 +62,7 @@ export function StaffPage() {
   const accountsQuery = useQuery({
     queryKey: ['accounting', 'accounts'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; code: string; name: string; type: string }> }>('/api/v1/accounting/accounts'),
+    enabled: hasPermission('accounting.view') && isModuleEnabled('accounting'),
   });
 
   const createStaff = useMutation({

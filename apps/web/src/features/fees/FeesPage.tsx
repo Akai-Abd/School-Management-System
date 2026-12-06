@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiClientError } from '../../api/client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
+import { useAuth } from '../../context/AuthContext';
 
 interface FeeSummary {
   totalInvoiced: number;
@@ -39,8 +40,11 @@ interface RefundItem {
 }
 
 export function FeesPage() {
+  const { hasPermission, isModuleEnabled } = useAuth();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
+  const canViewStudents = hasPermission('students.view') && isModuleEnabled('students');
+  const canViewAcademic = hasPermission('academic.view') && isModuleEnabled('academic');
 
   const summaryQuery = useQuery({
     queryKey: ['fees', 'summary'],
@@ -65,10 +69,12 @@ export function FeesPage() {
   const studentsQuery = useQuery({
     queryKey: ['students', 'fees'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; admissionNumber: string; firstName: string; lastName: string }> }>('/api/v1/students'),
+    enabled: canViewStudents,
   });
   const yearsQuery = useQuery({
     queryKey: ['academic', 'years'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/years'),
+    enabled: canViewAcademic,
   });
   const feeStructuresQuery = useQuery({
     queryKey: ['fees', 'structures'],
@@ -77,6 +83,7 @@ export function FeesPage() {
   const classesQuery = useQuery({
     queryKey: ['academic', 'classes'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/classes'),
+    enabled: canViewAcademic,
   });
 
   const createFeeType = useMutation({

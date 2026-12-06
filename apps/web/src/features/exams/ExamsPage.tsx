@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiClientError } from '../../api/client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
+import { useAuth } from '../../context/AuthContext';
 
 interface ExamItem {
   id: string;
@@ -12,6 +13,7 @@ interface ExamItem {
 }
 
 export function ExamsPage() {
+  const { hasPermission, isModuleEnabled } = useAuth();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -22,6 +24,7 @@ export function ExamsPage() {
   const yearsQuery = useQuery({
     queryKey: ['academic', 'years'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/v1/academic/years'),
+    enabled: hasPermission('academic.view') && isModuleEnabled('academic'),
   });
 
   const createExam = useMutation({

@@ -1,8 +1,11 @@
 import { createApp } from './app.js';
 import { env } from './config/env.js';
+import { ensureAdditiveSchema } from './lib/ensureSchema.js';
 import { logger } from './lib/logger.js';
 import { prisma } from './lib/prisma.js';
 import { startNotificationWorker } from './lib/queue.js';
+
+await ensureAdditiveSchema();
 
 const app = createApp();
 const notificationWorker = startNotificationWorker();
