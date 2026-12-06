@@ -36,8 +36,8 @@
 ---
 
 > [!NOTE]
-> **Project Status — Phases 0–8 + Akai Public Portal, Billing & Dark Mode Implemented & Verified**
-> Full modular-monolith ERP covering Core Admin, Academics, Attendance, Timetable, Exams/Online Exams, Homework, Fees (`pdfkit` + `exceljs`), Double-Entry Accounting, Library, Transport, Hostel, BullMQ Notifications, SSR School Website (`Home`, `Classes`, `Our Teachers`, `News & Notices`, `Events`, `Admissions`, `Gallery`, `Contact Us` + admin CMS), Auth & Password Reset UI, Dark/Light Theme Toggle, SaaS Platform Onboarding, Plan Quotas & Razorpay Subscriptions/Webhooks, Offline Licensing, Cloudflare Workers Web Proxy, and PostgreSQL `FORCE ROW LEVEL SECURITY`. Full specification: [School Management System.md](School%20Management%20System.md).
+> **Project Status — Phases 0–9 + WhatsApp Billing, ECDSA Licensing & Operational Portals Implemented & Verified**
+> Full modular-monolith ERP covering Core Admin, Academics, Student & Staff Attendance, Timetable, Exams/Online Exams, Homework, Fees (`pdfkit` + `exceljs` + bulk invoicing/reminders + Razorpay online fee checkout), Staff Payroll & Payslip PDFs, Double-Entry Accounting, Library, Transport (stop-wise monthly fees & boarding attendance), Hostel, BullMQ Notifications (Resend/Email & Twilio/SMS adapters), SSR School Website (`Home`, `Classes`, `Our Teachers`, `News & Notices`, `Events`, `Admissions` + conversion to student, `Gallery`, `Pricing`, `Contact Us` + `/website` CMS), Auth & Password Reset UI, Dark/Light Theme Toggle, SaaS Platform Onboarding, Plan Quotas, Razorpay Subscriptions/Webhooks, WhatsApp Checkout & ECDSA P-256 License Management, Cloudflare Workers Web Proxy, Startup Additive Schema Runner, and PostgreSQL `FORCE ROW LEVEL SECURITY` (`0001`–`0010`). Full specification: [School Management System.md](School%20Management%20System.md).
 
 ---
 
@@ -74,17 +74,17 @@ flowchart LR
 - **Atomic School Sequences:** `document_sequences` generates race-free, school-scoped prefixes (`ADM-`, `EMP-`, `INV-`, `RCP-`, `JRN-`).
 - **Fail-Fast Config:** Startup Zod validation rejects unsafe production defaults (`SESSION_SECRET`) and missing S3 credentials when `STORAGE_DRIVER=s3`.
 - **Hardened Public SSR & Forms:** Self-hosted static assets (`/public/assets/*`) satisfy strict Helmet CSP, `sanitizeRichHtml` strips unsafe tags/handlers/URIs, and public Admissions/Contact POSTs enforce rate limiting, same-origin checks, and allowlisted error codes.
-- **PostgreSQL Row-Level Security (RLS):** Migrations `0004`–`0006` enforce `FORCE ROW LEVEL SECURITY` scoped by `app.current_school_id`.
-- **SaaS Quota & Webhook Hardening:** `assertSchoolQuota` enforces `maxStudents` and `maxStaff` inside creation transactions, expired/`past_due`/`cancelled` SaaS schools are blocked except `/api/v1/billing` for renewal, and Razorpay webhooks verify raw-body HMAC-SHA256 signatures with `billing_webhook_events` idempotency (migration `0007`).
+- **PostgreSQL Row-Level Security (RLS) & Additive Boot Schema:** Migrations `0004`–`0006` and `0008` enforce `FORCE ROW LEVEL SECURITY` scoped by `app.current_school_id` across tenant and payroll tables; startup `ensureAdditiveSchema()` guarantees additive billing, payroll, licensing, and transport-stop columns/tables exist on boot.
+- **SaaS Quotas, Razorpay & ECDSA P-256 Licensing:** `assertSchoolQuota` enforces `maxStudents` and `maxStaff` inside creation and admission-conversion transactions; expired/`past_due`/`cancelled` SaaS schools are blocked except `/api/v1/billing` for renewal; Razorpay webhooks verify raw-body HMAC-SHA256 signatures with `billing_webhook_events` idempotency (`0007`), alongside WhatsApp plan requests and ECDSA P-256 (`prime256v1`) `SMS-INST-` / `SMS-DEACT-` license issuing, replay-protected activation, and transfer (`0009`).
 
 ---
 
 ## 🌐 Akai Public Website, Theme & Auth Experience
 
 - **Smart Root Routing (`/`):** Unauthenticated visitors opening `http://localhost:5173/` are routed to the active school's SSR landing page (`/public` → `/public/demo-school`); authenticated users open the grouped dark-sidebar Akai Dashboard (SaaS Superadmins route to `/platform` after login).
-- **Public Pages:** `Home`, `About`, `Academics`, `Classes` (student counts, sections, subjects), `Our Teachers` (designation, specialization, qualifications, experience—zero contact PII), `Admissions` (online application form stored in `admission_applications`), `Events`, `News & Notices` (`/news`), `Gallery`, and `Contact Us` (inquiries stored in `contact_inquiries`).
-- **Website Manager (`/website`):** Admin CMS to update Hero/Contact settings, publish pages/news/events, and review/update Admission Applications and Contact Inquiries.
-- **Dark Mode & Permission-Guarded UI:** Light/dark theme switcher (`ThemeToggle` via `data-bs-theme`, persisted in `localStorage`) across authenticated portals, with permission-filtered dashboard cards and SaaS Billing/Subscription management (`/settings?tab=billing` & `/platform`).
+- **Public Pages:** `Home`, `About`, `Academics`, `Classes` (student counts, sections, subjects), `Our Teachers` (designation, specialization, qualifications, experience—zero contact PII), `Admissions` (online application form stored in `admission_applications`), `Events`, `News & Notices` (`/news`), `Gallery`, `Pricing` (published SaaS plans & WhatsApp checkout links), and `Contact Us` (inquiries stored in `contact_inquiries`).
+- **Website Manager (`/website`):** Admin CMS to update Hero/Contact settings, publish pages/news/events, review Admission Applications (including one-click conversion into enrolled `Student` + `Guardian` records), and manage Contact Inquiries.
+- **Dark Mode, Payroll & Permission-Guarded UI:** Light/dark theme switcher (`ThemeToggle` via `data-bs-theme`, persisted in `localStorage`), permission-guarded actions (`can(...)`) across portals, Staff Payroll & Payslip PDFs (`/staff`), Transport stop monthly fees & boarding attendance (`/transport`), Student/Parent portal with Razorpay online invoice payments, report card PDFs & transport card, and SaaS Billing / WhatsApp & ECDSA License Console (`/settings?tab=billing` & `/platform?tab=licenses`).
 - **Authentication:** `/login` (password toggle, `Remember me` 30-day session, MFA TOTP prompt), `/forgot-password`, `/reset-password`, and configurable 9-role **Quick Sign In** (`Superadmin`, `Admin`, `Teacher`, `Parent`, `Student`, `Accountant`, `Librarian`, `Driver`, `Hostel` — gated by `ENABLE_DEMO_QUICK_SIGNIN=true`, `false` by default).
 
 ---
@@ -94,7 +94,7 @@ flowchart LR
 | Layer | Technologies |
 |---|---|
 | **Frontend** | React 18 • Vite 7 • TypeScript • Bootstrap 5 (Light/Dark) • React Router • TanStack Query • React Hook Form • Zod • Cloudflare Workers (`@cloudflare/vite-plugin`) |
-| **Backend** | Node.js 22+ • Express • TypeScript • Prisma ORM • Zod • Argon2id • Pino • BullMQ • Razorpay Subscriptions/Webhooks |
+| **Backend** | Node.js 22+ • Express • TypeScript • Prisma ORM • Zod • Argon2id • Pino • BullMQ • Razorpay (Subscriptions, Fee Orders & Webhooks) • ECDSA P-256 Licensing • Resend / Twilio / Webhook Adapters |
 | **Data & Queue** | PostgreSQL 16 • Redis 7 |
 | **Storage & Docs** | Local / AWS S3 SDK (`@aws-sdk/client-s3`) • OpenAPI 3.1 (`zod-to-openapi` + Swagger UI) |
 | **Testing & CI** | Vitest • Supertest • GitHub Actions |
@@ -118,16 +118,19 @@ school-erp/
 │   │   │   │   ├── 0004_phase6_rls/
 │   │   │   │   ├── 0005_phase7_admission_applications/
 │   │   │   │   ├── 0006_phase7_contact_inquiries/
-│   │   │   │   └── 0007_phase8_razorpay_billing/
+│   │   │   │   ├── 0007_phase8_razorpay_billing/
+│   │   │   │   ├── 0008_phase9_payroll/
+│   │   │   │   ├── 0009_whatsapp_licensing/
+│   │   │   │   └── 0010_transport_stop_fee/
 │   │   │   ├── schema.prisma
 │   │   │   └── seed.ts         # Standalone bootstrap + dev demo accounts & showcase seed
 │   │   ├── Dockerfile
 │   │   ├── public/assets/      # Self-hosted theme CSS, Bootstrap Icons & Akai SVGs
 │   │   └── src/
 │   │       ├── config/         # Fail-fast Zod environment loader
-│   │       ├── lib/            # Prisma forTenant + nextDocumentNumber, subscription quotas, storage, OpenAPI, errors
+│   │       ├── lib/            # Prisma forTenant + nextDocumentNumber, ensureSchema, subscription quotas, ECDSA/HMAC license, messaging, pdfkit, storage, OpenAPI, errors
 │   │       ├── middleware/     # Auth, CSRF, tenant scope, RBAC permissions, module guards
-│   │       └── modules/        # Modular monolith feature slices (auth, academic, billing, website, ...)
+│   │       └── modules/        # Modular monolith feature slices (auth, academic, billing, payroll, platform, website, ...)
 │   └── web/
 │       ├── cloudflare.config.ts # Cloudflare Workers SPA + API/SSR proxy config
 │       ├── public/assets/      # Akai SVG logo & favicon
@@ -187,9 +190,9 @@ pnpm dev
 |---|---|
 | `pnpm typecheck` | Typecheck `contracts`, `api`, and `web` |
 | `pnpm build` | Build shared contracts, API, and production Vite + Cloudflare Worker bundle |
-| `pnpm test` | Run Vitest suites (API: 51 tests / 11 files incl. live RLS & billing; Web: 4 tests / 1 file; contracts ok) |
+| `pnpm test` | Run Vitest suites (API: 59 tests / 13 files incl. live RLS, billing, Phase 9 payroll/fees/alerts & WhatsApp/ECDSA licensing; Web: 6 tests / 1 file; contracts ok) |
 | `http://localhost:5173/` | Public Akai school website when signed out; Dashboard when signed in |
-| `http://localhost:5173/public/demo-school` | Public school landing page & subpages (`/classes`, `/teachers`, `/admissions`, `/news`, `/contact`, etc.) |
+| `http://localhost:5173/public/demo-school` | Public school landing page & subpages (`/classes`, `/teachers`, `/admissions`, `/news`, `/pricing`, `/contact`, etc.) |
 | `http://localhost:5173/login` | Sign In, Forgot/Reset Password & configurable 9-role Quick Sign In |
 | `http://localhost:4000/docs` | Interactive OpenAPI 3.1 Swagger UI |
 | `http://localhost:4000/healthz` | API liveness & active `APP_MODE` |
@@ -207,6 +210,7 @@ pnpm dev
 | **Phase 3B & 4** | Double-entry accounting, library, transport, hostel, BullMQ async notifications | ✅ Done |
 | **Phase 5B – 7** | Online exams, SSR dynamic school website, SaaS onboarding, PostgreSQL RLS, offline licence, full export | ✅ Done |
 | **Phase 8** | SaaS plan quotas, subscription enforcement, Razorpay billing & idempotent webhooks, dark mode, Cloudflare Workers web proxy | ✅ Done |
+| **Phase 9 & Licensing** | Staff payroll & payslip PDFs, staff attendance, admission conversion, bulk invoicing/reminders, online fee checkout, Email/SMS adapters, public `/pricing`, WhatsApp checkout & ECDSA P-256 licensing, transport stop fees & portal enhancements | ✅ Done |
 
 ---
 

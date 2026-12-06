@@ -1,9 +1,9 @@
 # Akai— School Management System (School ERP) — Product Requirements Document (PRD)
 
-**Version:** 1.1 (Synced with Codebase)  
-**Status:** Implemented & Verified — Phases 0–8 (including Akai Public Website & Admissions/Inquiries Portal, SaaS Subscriptions/Quotas/Razorpay Billing, Dark Mode UI, and Cloudflare Workers Web Proxy) implemented and tested; pilot school UAT, legal privacy sign-off, and optional UI/analytics enhancements (Recharts, `i18next`) remain pre-launch/deferred  
+**Version:** 1.2 (Synced with Codebase)  
+**Status:** Implemented & Verified — Phases 0–9 (including Akai Public Website, Pricing & Admissions/Inquiries Portal, SaaS Subscriptions/Quotas/Razorpay Billing, WhatsApp Checkout & ECDSA P-256 Licensing, Staff Payroll & Payslip PDFs, Online Fee Payments, External Email/SMS Adapters, Transport Stop Fees, Dark Mode UI, and Cloudflare Workers Web Proxy) implemented and tested; pilot school UAT, legal privacy sign-off, and optional UI/analytics enhancements (Recharts, `i18next`) remain pre-launch/deferred  
 **Date:** 6 December 2026  
-**Supersedes:** v1.0 (25 November 2026)  
+**Supersedes:** v1.1 (6 December 2026)  
 **Product Type:** Multi-Tenant School ERP (`APP_MODE=saas`) + Standalone School Management Software (`APP_MODE=standalone`)
 
 ### Document conventions
@@ -11,7 +11,7 @@
 - **MUST / SHOULD / MAY** carry their usual requirement meanings (MUST = mandatory, SHOULD = strongly recommended, MAY = optional).
 - Every module has an ID (`M01`–`M19`). Acceptance criteria are numbered `Mxx-ACn` so tests, tickets and release notes can trace back to them.
 - Each module header states its delivery **Phase** (see §12) and its **MVP** status (see §13).
-- Tables marked † in §6.3 are new in v1.1. A change log mapping every v1.0 finding to its resolution is in Appendix B.
+- Tables marked † in §6.3 are new in v1.1/v1.2. Change logs mapping findings and codebase syncs are in Appendices B and C.
 
 ---
 
@@ -85,7 +85,7 @@ A **Hostel Warden** is supported as a pre-seeded, configurable role template (se
 
 ### 1.4 Out of Scope for the Initial Release
 
-- Online fee payment gateway collection (parents view invoices and receipts; student fee payments are recorded by staff using offline modes in v1; SaaS platform subscription billing uses Razorpay Subscriptions + webhooks in Phase 8).
+- Online fee payment gateway collection was deferred in the initial MVP scope; **Phase 9 now implements optional Razorpay student invoice checkout** (`POST /api/v1/fees/invoices/:id/online-order` & `/verify-online`) alongside offline staff collection, and SaaS platform subscription billing supports Razorpay Subscriptions + webhooks (Phase 8) as well as WhatsApp Checkout + ECDSA P-256 licensing.
 - Native mobile applications (the web application is responsive; web push may be offered).
 - Live GPS tracking, biometric/RFID integration, library barcode scanning.
 - Advanced exam proctoring, AI-assisted reporting (online admission applications & contact inquiries are **in scope and implemented** in `M17`).
@@ -106,7 +106,7 @@ A **Hostel Warden** is supported as a pre-seeded, configurable role template (se
 
 - Initial market is India (default timezone Asia/Kolkata, default currency INR); other timezones and currencies are configurable per school.
 - Schools are K-12 institutions with an annual academic year, optionally divided into terms.
-- Fee payments are collected by school staff in v1.
+- Fee payments are collected by school staff in MVP, with optional online Razorpay checkout available in Phase 9 when gateway credentials are configured.
 - A school has one primary currency.
 - Standalone customers may have limited IT support; installation MUST be achievable through Docker Compose and documented steps.
 
@@ -195,7 +195,7 @@ The local storage adapter and file metadata are delivered in **Phase 0** because
 
 - A standalone installation contains exactly one school record created by the installer.
 - The first account created during installation is the **Installation Owner**. It holds School Administrator authority plus installation-level settings (backups, storage, licence). It has no cross-school powers because only one school exists.
-- Optional licensing MUST work offline (signed licence file validated locally). Licence expiry MUST NOT delete or lock data; it may restrict creation of new records after a documented grace period.
+- Optional licensing works offline and cross-installation: HMAC-SHA256 verification (`/api/v1/settings/license/verify`) validates signed licence payloads with configurable grace periods, and ECDSA P-256 (`prime256v1`) signed licence keys (`SMS-INST-...` installation binding, `/api/v1/billing/license/activate`, `/api/v1/billing/license/deactivate` generating `SMS-DEACT-...` / `ARS-DEACT-...` codes, and `/api/v1/platform/licenses/transfer`) enable replay-protected activation and license transfer without deleting or locking historical data on expiry.
 - Standalone installations MAY enable all modules; module enablement is controlled by the licence or by configuration.
 
 ### 2.5 Module Configuration (Feature Flags)
@@ -216,8 +216,8 @@ Items marked **(confirm)** are recommended defaults that must be ratified in §1
 - React 18 (`^18.3.1`)
 - Vite 7 (`^7.3.8`) + `@cloudflare/vite-plugin` (`cf`) for production Cloudflare Workers SPA + API/SSR proxy (`apps/web/cloudflare.config.ts`, `apps/web/src/worker.ts`)
 - TypeScript (`^5.7.3`)
-- Bootstrap 5 (`^5.3.3`) + `bootstrap-icons` (`^1.11.3`) with Akai grouped dark-sidebar navigation shell (`AppLayout` with isolated `Platform` navigation for SaaS Superadmins) and light/dark `ThemeToggle` (`data-bs-theme`, persisted under `akai-theme` in `localStorage`)
-- React Router (`^7.2.0`) with smart `/` root routing (unauthenticated visitors route to `/public`; authenticated users open the ERP Dashboard, with SaaS Superadmins entering Platform Mode with `activeSchoolId = null` and Platform summary cards), permission-filtered dashboard cards, and `/login`, `/forgot-password`, `/reset-password`
+- Bootstrap 5 (`^5.3.3`) + `bootstrap-icons` (`^1.11.3`) with Akai grouped dark-sidebar navigation shell (`AppLayout` with isolated `Platform` navigation for SaaS Superadmins), permission-guarded action controls (`can(...)`) across portals, and light/dark `ThemeToggle` (`data-bs-theme`, persisted under `akai-theme` in `localStorage`)
+- React Router (`^7.2.0`) with smart `/` root routing (unauthenticated visitors route to `/public`; authenticated users open the ERP Dashboard, with SaaS Superadmins entering Platform Mode with `activeSchoolId = null` and Platform summary cards), permission-filtered dashboard cards, `StudentPortalPanel` (attendance, published results + PDF report card download, invoices + Razorpay online checkout, homework, timetable, and assigned transport details), Staff Payroll (`StaffPage`), Transport stop fees & boarding attendance (`TransportPage`), Platform `Licenses & WhatsApp` console (`PlatformPage?tab=licenses`), and `/login`, `/forgot-password`, `/reset-password`
 - TanStack Query (`^5.66.9`) for server-state management
 - React Hook Form (`^7.54.2`) + `@hookform/resolvers`
 - Zod (`^3.24.2`) validation shared via `@school-erp/contracts`
@@ -242,12 +242,12 @@ Requirements:
 - Express.js (`^4.21.2`)
 - TypeScript (`^5.7.3`)
 - Prisma ORM (`^6.4.1`)
-- PostgreSQL 16 (with `FORCE ROW LEVEL SECURITY` scoped by `app.current_school_id`)
+- PostgreSQL 16 (with `FORCE ROW LEVEL SECURITY` scoped by `app.current_school_id` across tenant and payroll tables, plus startup `ensureAdditiveSchema()` for additive billing, payroll, licensing, and transport-stop columns/tables)
 - Zod (`^3.24.2`) via `@school-erp/contracts`
 - Secure server-managed session authentication (`Argon2id` via `argon2`, HTTP-only `SameSite=Lax` cookies, CSRF header + `Origin` validation)
 - Background job processing (BullMQ + Redis 7)
 - OpenAPI 3.1 documentation generated from Zod schemas (`@asteasolutions/zod-to-openapi` + `swagger-ui-express` at `/docs` and `/openapi.json`)
-- PDF & export generation: `pdfkit` (`^0.21.0`) for receipts and report cards; `exceljs` (`^4.4.0`) for Excel/CSV exports (decided in §19 D3)
+- PDF & export generation: `pdfkit` (`^0.21.0`) for receipts, report cards, and payroll payslips; `exceljs` (`^4.4.0`) for Excel/CSV exports (decided in §19 D3)
 
 ### 3.3 Infrastructure
 
@@ -281,11 +281,11 @@ Providers are accessed through adapters so they can be swapped per deployment:
 
 | Capability | Requirement |
 |---|---|
-| Email | SMTP or API-based provider adapter |
-| SMS | Provider adapter; for India, commercial SMS requires regulatory sender and template registration (DLT) — verify current requirements before launch |
-| WhatsApp (optional) | Business API adapter with pre-approved templates |
+| Email | Resend API (`RESEND_API_KEY`, `EMAIL_FROM`) or generic Email Webhook (`EMAIL_WEBHOOK_URL`, `WEBHOOK_AUTH_TOKEN`) adapter in `messaging.ts` |
+| SMS | Twilio REST API (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`) or generic SMS Webhook (`SMS_WEBHOOK_URL`, `WEBHOOK_AUTH_TOKEN`) adapter; for India, commercial SMS requires DLT sender/template registration before launch |
+| WhatsApp (optional) | Business API adapter with pre-approved templates (plus `wa.me` SaaS subscription checkout & key delivery links via `WHATSAPP_BILLING_NUMBER` / `system_settings`) |
 | Web push (optional) | Standards-based web push; per-device token records |
-| SaaS Billing (Phase 8) | Razorpay Subscriptions REST API + raw-body HMAC-SHA256 webhooks (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) |
+| SaaS Billing & Fee Checkout (Phases 8–9) | Razorpay Subscriptions REST API + raw-body HMAC-SHA256 webhooks (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`), Razorpay Orders for student fee payments, and ECDSA P-256 (`prime256v1`) signed license keys (`LICENSE_PRIVATE_KEY`, `LICENSE_PUBLIC_KEY`) |
 
 Provider credentials are stored per school (`school_integrations`), encrypted at rest and never returned by the API.
 
@@ -350,7 +350,7 @@ School Administrators MUST NOT access another school's data or platform-level se
 - View homework.
 - View examination results (once published).
 - View timetables.
-- View fee invoices, receipts and payment history (payment itself is not available online in v1).
+- View fee invoices, receipts, payment history, and pay open invoices online via Razorpay Checkout when enabled (offline staff collection remains supported).
 - Submit leave requests for linked children.
 - Receive school notifications.
 - Communicate with authorized teachers.
@@ -447,7 +447,7 @@ Access levels: **F** = full within school, **A** = assigned records only, **O** 
 ## 5. Functional Requirements
 
 ### M01 — Platform and School Management
-**Phase:** 0–1 (SaaS onboarding and plans: Phase 6; quotas, subscription enforcement & Razorpay billing: Phase 8) | **MVP:** Partial (school profile, settings, status)
+**Phase:** 0–1 (SaaS onboarding and plans: Phase 6; quotas, subscription enforcement & Razorpay billing: Phase 8; WhatsApp checkout & ECDSA P-256 licensing: Phase 9+) | **MVP:** Partial (school profile, settings, status)
 
 Features:
 - School registration.
@@ -455,7 +455,8 @@ Features:
 - School logo and branding.
 - Academic configuration.
 - School status management (active, suspended, deactivated).
-- Subscription and plan management (SaaS), including active student/staff headcount quotas (`assertSchoolQuota`), plan-to-module synchronization (`syncSchoolModulesForPlan`), subscription status/expiry enforcement (`past_due`, `cancelled`, expired `endsAt`), and self-serve Razorpay checkout + idempotent webhook lifecycle (`POST /api/v1/billing/checkout`, `/api/v1/billing/webhook`).
+- Subscription and plan management (SaaS), including active student/staff headcount quotas (`assertSchoolQuota`), plan-to-module synchronization (`syncSchoolModulesForPlan`), subscription status/expiry enforcement (`past_due`, `cancelled`, expired `endsAt`), self-serve Razorpay checkout + idempotent webhook lifecycle (`POST /api/v1/billing/checkout`, `/api/v1/billing/webhook`), WhatsApp plan checkout requests (`POST /api/v1/billing/whatsapp-request`), and ECDSA P-256 (`prime256v1`) license key issuing, replay-protected activation, deactivation (`SMS-DEACT-...`), and cross-installation transfer (`/api/v1/platform/licenses/*`, `/api/v1/billing/license/*`).
+- Startup additive schema guard (`ensureAdditiveSchema()`) ensuring billing, payroll, licensing, and transport-stop columns/tables exist on boot.
 - Deployment configuration.
 - School-specific settings (timezone, currency, locale, working days).
 - Module enablement and plan limits (feature flags).
@@ -475,7 +476,7 @@ Acceptance criteria:
 **Phase:** 1 (promotion, transfer and certificates: Phase 2) | **MVP:** Yes
 
 Features:
-- Student admission.
+- Student admission (including one-click conversion from approved `admission_applications` via `POST /api/v1/website/admissions/:id/convert`, creating student, guardian, enrollment, and mandatory subjects atomically within quota limits).
 - Student profiles.
 - Admission numbers (configurable format, generated by numbering sequences).
 - Parent and guardian records (guardian entity separate from the student).
@@ -507,7 +508,7 @@ Acceptance criteria:
 - M02-AC7: Issued certificates have unique school-level numbers and cannot be edited after issue (re-issue creates a new numbered record).
 
 ### M03 — Teacher and Staff Management
-**Phase:** 1 | **MVP:** Yes
+**Phase:** 1 (payroll, salary structures & payslip PDFs: Phase 9) | **MVP:** Yes
 
 Features:
 - Employee registration.
@@ -520,6 +521,7 @@ Features:
 - Subject assignments.
 - Class assignments and class teacher assignments.
 - Staff attendance (see M05).
+- Staff salary structures (`staff_salary_structures`), monthly payroll run generation (`payroll_runs`, `payslips`) with pro-rata absent-day deductions from `staff_attendance`, PDF payslips (`pdfkit` via `/api/v1/payroll/payslips/:id.pdf`), and balanced journal posting to Accounting (`/api/v1/payroll/runs/:id/post`).
 - Staff documents.
 - Login account association.
 
@@ -529,6 +531,8 @@ Acceptance criteria:
 - M03-AC3: Non-teaching employees do not require teacher profiles.
 - M03-AC4: Employment history is preserved; changes append history rows rather than overwrite.
 - M03-AC5: Drivers and wardens are staff records with the corresponding role assigned.
+- M03-AC6: Monthly payroll runs compute gross, absence-adjusted deductions, and net pay per active staff salary structure without duplicating a run for the same school and month.
+- M03-AC7: Posting a payroll run creates a balanced double-entry journal (`expense` debit, `payable` credit) respecting closed accounting periods and stamps `paidAt` on payslips.
 
 ### M04 — Academic Management
 **Phase:** 1 | **MVP:** Yes
@@ -562,7 +566,7 @@ Acceptance criteria:
 Features:
 - Student daily attendance.
 - Period-wise attendance option.
-- Staff attendance.
+- Staff attendance (`GET /api/v1/attendance/staff`, `POST /api/v1/attendance/staff-bulk`, feeding into Phase 9 payroll absence deductions).
 - Late arrival.
 - Half-day attendance.
 - Leave types and leave balances (staff).
@@ -570,7 +574,7 @@ Features:
 - Attendance correction with reason.
 - Monthly attendance reports.
 - Attendance percentage.
-- Parent notifications for absence (in-app in MVP; external channels in Phase 4).
+- Parent notifications for absence (automated `attendance_absent` alerts triggered on student bulk attendance via `notifyStudentGuardians`; external channels via `messaging.ts`).
 
 Acceptance criteria:
 - M05-AC1: Duplicate attendance is prevented for the same student and session (database unique constraint).
@@ -673,18 +677,18 @@ Acceptance criteria:
 - M09-AC3: Teachers can evaluate only submissions for homework they are authorized to manage.
 
 ### M10 — Fee Management
-**Phase:** 3 | **MVP:** Yes (offline payment modes only)
+**Phase:** 3 (offline MVP) + Phase 9 (bulk invoicing, fee reminders & online Razorpay fee checkout) | **MVP:** Yes (offline payment modes)
 
 Features:
 - Fee categories (fee types).
 - Fee structures and templates.
 - Student fee assignments (snapshot of the structure at assignment time).
 - Installment schedules.
-- Invoices.
+- Invoices (single-student creation + idempotent bulk structure invoicing via `POST /api/v1/fees/invoices/bulk`).
 - Discounts and concessions.
 - Scholarships.
 - Late fine rules (fixed, per-day, percentage; caps; grace days).
-- Payment collection with payment modes: cash, cheque, bank transfer, UPI/QR (recorded manually), card (recorded manually), other configured modes.
+- Payment collection with payment modes: cash, cheque, bank transfer, UPI/QR (recorded manually), card (recorded manually), other configured modes, plus optional Razorpay online student invoice checkout (`POST /api/v1/fees/invoices/:id/online-order` & `/verify-online` verifying HMAC-SHA256 payment signatures idempotently).
 - Cheque tracking (received, deposited, cleared, bounced) with bounce reversal.
 - Partial payments.
 - Multiple invoice allocations.
@@ -692,7 +696,7 @@ Features:
 - Receipts (PDF, unique numbering, duplicate copy marking).
 - Refunds with approval workflow.
 - Outstanding dues and carry-forward of dues across academic years.
-- Fee reminders (via M15 notifications).
+- Fee reminders (`POST /api/v1/fees/reminders` via in-app, email, or SMS guardian notifications).
 - Transport and hostel fee integration (M13, M14 generate fee assignments).
 
 **Approval rules.** Refunds, discounts above a school-configured threshold, fine waivers and invoice cancellations require a second authorized user (maker-checker). The requester cannot approve their own request.
@@ -704,9 +708,10 @@ Acceptance criteria:
 - M10-AC4: Refunds cannot exceed refundable amounts and reference the original payment.
 - M10-AC5: Receipts have unique school-level numbers generated without gaps caused by concurrency collisions.
 - M10-AC6: Every financial correction is auditable and creates adjustment or reversal records.
-- M10-AC7: Repeating a payment request with the same idempotency key does not create a second payment.
+- M10-AC7: Repeating a payment request with the same idempotency key (or `razorpayPaymentId` on online verification) does not create a second payment.
 - M10-AC8: Outstanding dues from a prior year are visible in the new year and follow the school's promotion policy.
 - M10-AC9: A bounced cheque reverses its allocations and restores invoice balances.
+- M10-AC10: Bulk structure invoicing skips students already billed for the same structure and due date without creating duplicate invoices.
 
 ### M11 — Accounting
 **Phase:** 3 (after M10; post-MVP) | **MVP:** No (financial event log is MVP so Accounting can be enabled later without back-filling)
@@ -763,19 +768,19 @@ Acceptance criteria:
 - M12-AC5: Fine payment is recorded and auditable.
 
 ### M13 — Transportation Management
-**Phase:** 4 | **MVP:** No
+**Phase:** 4 (+ stop-wise monthly fees & portal/boarding enhancements) | **MVP:** No
 
 Features:
-- Vehicle records and documents (insurance, fitness, permit expiry alerts).
+- Vehicle records and documents (insurance, fitness, permit expiry alerts) + vehicle update/assignment.
 - Vehicle capacity.
-- Driver records (staff records with driver licence details and expiry).
+- Driver records (staff records with driver licence details and expiry) and guardian contact display for assigned route rosters.
 - Vehicle-driver assignments with date ranges.
-- Route creation.
-- Route stops.
+- Route creation, editing, and route stops CRUD (`route_stops`).
+- Stop-wise monthly fee (`route_stops.monthly_fee`, migration `0010_transport_stop_fee`) surfaced in Transport management and parent/student portal cards (`/api/v1/me/portal`).
 - Pickup and drop times.
-- Student transport assignments with effective dates.
-- Transport fees (generate fee assignments in M10).
-- Transport attendance (boarding and drop-off).
+- Student transport assignments with effective dates and unassignment.
+- Transport fees (stop monthly fee tracking + M10 fee assignments).
+- Transport attendance (bulk boarding and drop-off marking via `GET /api/v1/transport/attendance` and `POST /api/v1/transport/attendance/bulk`).
 - Vehicle maintenance.
 
 Future enhancement:
@@ -787,6 +792,7 @@ Acceptance criteria:
 - M13-AC3: Driver access is limited to assigned transport records.
 - M13-AC4: A route has at most one active primary driver per time window.
 - M13-AC5: Expiring vehicle and licence documents generate admin notifications.
+- M13-AC6: Stop-wise monthly fees persist per stop and display accurately in parent/student transport views alongside route, pickup/drop times, vehicle, and driver info.
 
 ### M14 — Hostel Management
 **Phase:** 4 | **MVP:** No
@@ -808,14 +814,14 @@ Acceptance criteria:
 - M14-AC4: A student cannot hold two active hostel allocations.
 
 ### M15 — Notifications and Messaging
-**Phase:** 2 (in-app) and 4 (external channels, messaging) | **MVP:** In-app notifications only
+**Phase:** 2 (in-app) and 4 (external channels, messaging) + Phase 9 (Resend/Twilio/Webhook adapters & automated absence/fee alerts) | **MVP:** In-app notifications only
 
 Channels:
 - In-app notifications (MVP).
-- Email.
-- SMS.
+- Email (implemented via Resend API or `EMAIL_WEBHOOK_URL` in `messaging.ts`).
+- SMS (implemented via Twilio REST API or `SMS_WEBHOOK_URL` in `messaging.ts`).
 - Web push notifications (native mobile push is a future enhancement).
-- Optional WhatsApp integration.
+- Optional WhatsApp integration (subscription checkout & license delivery links implemented via `wa.me` and `whatsapp_billing_config`).
 
 Features:
 - Individual notifications.
@@ -871,14 +877,14 @@ Acceptance criteria:
 - M16-AC5: Dashboard figures for a typical school load within the target in §10.
 
 ### M17 — Dynamic School Website
-**Phase:** 5 (+ Phase 7 public admissions & inquiries) | **MVP:** No | **Status:** Implemented & Verified
+**Phase:** 5 (+ Phase 7 public admissions & inquiries; + public `/pricing` & admission conversion) | **MVP:** No | **Status:** Implemented & Verified
 
 Features:
-- Built-in server-rendered (SSR) public pages under `/public` and `/public/:schoolSlug/:pageSlug?`: Home (`home`), About (`about`), Academics (`academics`), Classes (`classes` — student/section counts & subjects), Our Teachers (`teachers` — designation, specialization, qualifications, experience; no private contact PII), Admissions (`admissions` — showcase + public application form), Events (`events`), News & Notices (`news`), Gallery (`gallery` — self-hosted SVGs under `/public/assets/`), and Contact Us (`contact` — public inquiry form).
+- Built-in server-rendered (SSR) public pages under `/public` and `/public/:schoolSlug/:pageSlug?`: Home (`home`), About (`about`), Academics (`academics`), Classes (`classes` — student/section counts & subjects), Our Teachers (`teachers` — designation, specialization, qualifications, experience; no private contact PII), Admissions (`admissions` — showcase + public application form), Events (`events`), News & Notices (`news`), Gallery (`gallery` — self-hosted SVGs under `/public/assets/`), Pricing (`pricing` — published subscription tiers, quotas, included modules & WhatsApp 1 Mo / 6 Mo / 1 Yr checkout links), and Contact Us (`contact` — public inquiry form).
 - Custom CMS pages (`website_pages`) with draft/published states, custom slugs, SEO metadata (`seo_title`, `seo_description`), and server-side HTML sanitization (`sanitizeRichHtml`).
 - Website settings (`website_settings`): tagline, Principal's message, contact email/phone, address, SEO description.
 - Announcements (`website_announcements`) and Events (`website_events`) publishing via `/website` CMS (`/api/v1/website`).
-- Online Admission Applications (`admission_applications` via `POST /public/:schoolSlug/admissions/apply`) and Contact Inquiries (`contact_inquiries` via `POST /public/:schoolSlug/contact/submit`) with rate limiting, same-origin checks, allowlisted validation/error codes, and admin status workflow (`pending|reviewed|accepted|rejected` and `new|resolved`) in `/website`.
+- Online Admission Applications (`admission_applications` via `POST /public/:schoolSlug/admissions/apply`, including one-click conversion to enrolled `Student` + `Guardian` via `POST /api/v1/website/admissions/:id/convert`) and Contact Inquiries (`contact_inquiries` via `POST /public/:schoolSlug/contact/submit`) with rate limiting, same-origin checks, allowlisted validation/error codes, and admin status workflow (`pending|reviewed|accepted|rejected|enrolled` and `new|resolved`) in `/website`.
 - Self-hosted static CSS, icons, and branding assets (`/public/assets/*`) compatible with strict Helmet CSP headers.
 - Future/deferred website extensions: database-driven custom menus (`website_menus`), uploaded photo gallery albums (`website_galleries`/`website_media`), and automated custom-domain TLS provisioning.
 
@@ -956,8 +962,9 @@ Tables marked † are new in v1.1. Where the implemented Prisma schema (`apps/ap
 - schools
 - school_memberships
 - school_settings
-- school_subscriptions (includes `razorpay_subscription_id` in migration `0007`)
+- school_subscriptions (includes `razorpay_subscription_id` in `0007` and `active_license_key` in `0009`)
 - subscription_plans (includes `enabled_modules_json`, limits, and `razorpay_plan_id` in migration `0007`, consolidating planned `plan_features` †)
+- subscription_licenses † (WhatsApp checkout requests, ECDSA P-256 issued keys, replay-protected activation & transfer tracking, migration `0009`)
 - billing_webhook_events † (idempotent Razorpay webhook event log, migration `0007`)
 - school_modules †
 - support_access_grants †
@@ -1008,6 +1015,9 @@ Tables marked † are new in v1.1. Where the implemented Prisma schema (`apps/ap
 - teacher_profiles
 - staff_employment_history †
 - staff_documents †
+- staff_salary_structures † (Phase 9 payroll base/allowances/deductions with `FORCE ROW LEVEL SECURITY`, migration `0008`)
+- payroll_runs † (monthly payroll headers linked to `journal_entries`, migration `0008`)
+- payslips † (per-staff attendance-adjusted payslips, migration `0008`)
 
 #### Attendance and Timetable
 - attendance_sessions
@@ -1085,7 +1095,7 @@ Tables marked † are new in v1.1. Where the implemented Prisma schema (`apps/ap
 - drivers † (staff-linked driver details and licence)
 - vehicle_drivers †
 - transport_routes
-- route_stops
+- route_stops (includes `monthly_fee` in migration `0010`)
 - transport_assignments
 - transport_attendance
 - vehicle_maintenance
@@ -1169,33 +1179,34 @@ Use REST APIs with JSON requests and responses. Breaking changes require a new v
 | Group | Mounted route |
 |---|---|
 | Authentication | `/api/v1/auth` (includes `/quick-signin` and `/demo-config` gated by `ENABLE_DEMO_QUICK_SIGNIN`) |
-| SaaS Billing & Subscriptions | `/api/v1/billing` (`/subscription`, `/checkout`, raw-body `/webhook`) |
-| Current user / portals | `/api/v1/me` |
-| Platform (Super Admin) | `/api/v1/platform` (`/plans`, `/schools`, `/schools/:id/status`, `/schools/:id/subscription`, `/schools/:id/support-grant`, `/audit-logs`) |
+| SaaS Billing & Licensing | `/api/v1/billing` (`/subscription`, `/checkout`, raw-body `/webhook`, `/whatsapp-request`, `/license/activate`, `/license/deactivate`) |
+| Current user / portals | `/api/v1/me` (`/portal` with attendance, results, invoices, homework, timetable & transport) |
+| Platform (Super Admin) | `/api/v1/platform` (`/plans`, `/schools`, `/schools/:id/status`, `/schools/:id/subscription`, `/schools/:id/support-grant`, `/audit-logs`, `/whatsapp-config`, `/licenses`, `/licenses/issue`, `/licenses/transfer`) |
 | School settings, modules, sequences, export & offline licence | `/api/v1/settings` (`/`, `/modules`, `/sequences/:docType`, `/export.json`, `/license/verify`) |
 | Audit logs | `/api/v1/audit-logs` |
 | Users, Roles & Permissions | `/api/v1` (`/users`, `/roles`, `/permissions`) |
 | Staff & Teachers | `/api/v1/staff` |
+| Staff Payroll & Payslips | `/api/v1/payroll` (`/structures`, `/structures/:staffId`, `/runs`, `/runs/:id/post`, `/payslips/:id.pdf`) |
 | Students & Guardians | `/api/v1/students` |
 | Academics & Calendar | `/api/v1/academic` |
-| Attendance & Leave | `/api/v1/attendance` |
+| Attendance & Leave | `/api/v1/attendance` (includes `/staff` and `/staff-bulk`) |
 | Timetable | `/api/v1/timetable` |
 | Examinations | `/api/v1/exams` |
 | Online exams | `/api/v1/online-exams` |
 | Homework | `/api/v1/homework` |
 | Promotions & Transfers | `/api/v1/promotions` |
-| Fees, Invoices, Payments & Refunds | `/api/v1/fees` |
+| Fees, Invoices, Payments & Refunds | `/api/v1/fees` (includes `/invoices/bulk`, `/reminders`, `/invoices/:id/online-order`, `/invoices/:id/verify-online`) |
 | Accounting | `/api/v1/accounting` |
 | Library | `/api/v1/library` |
-| Transport | `/api/v1/transport` |
+| Transport | `/api/v1/transport` (includes `/routes/:id`, `/routes/:id/stops`, `/stops/:stopId`, `/attendance`, `/attendance/bulk`) |
 | Hostel | `/api/v1/hostel` |
 | Notifications | `/api/v1/notifications` |
 | Reports | `/api/v1/reports` |
 | Dashboards | `/api/v1/dashboards` |
 | Files and attachments | `/api/v1/files` |
 | Imports | `/api/v1/imports` |
-| Website administration | `/api/v1/website` |
-| Public SSR website & intake forms | `/public` and `/public/:schoolSlug` (plus `/public/assets` static assets) |
+| Website administration | `/api/v1/website` (includes `/admissions/:id/convert`) |
+| Public SSR website & intake forms | `/public` and `/public/:schoolSlug` (including `/pricing` and `/public/assets` static assets) |
 | Health & readiness | `/healthz` and `/readyz` |
 
 ### API Standards
@@ -1462,7 +1473,7 @@ Initial engineering targets, subject to load testing against the capacity assump
 - Support-access-grant controls.
 
 ### End-to-End Testing
-- Student admission.
+- Student admission (including one-click conversion from approved `admission_applications` via `POST /api/v1/website/admissions/:id/convert`, creating student, guardian, enrollment, and mandatory subjects atomically within quota limits).
 - Promotion.
 - Attendance.
 - Examination and report card.
@@ -1495,7 +1506,7 @@ Initial engineering targets, subject to load testing against the capacity assump
 
 ## 12. Development Roadmap
 
-The product was planned and delivered in controlled phases (`Phases 0–8` implemented in codebase; cross-cutting capabilities built in **Phase 0** and extended through **Phase 8** — including the Akai public website/admissions portal, SaaS subscriptions/quotas/Razorpay billing, dark mode UI, and Cloudflare Workers web proxy). Remaining external launch gates (pilot school UAT, legal/privacy sign-off, external security audit) are tracked in §17.
+The product was planned and delivered in controlled phases (`Phases 0–9` implemented in codebase; cross-cutting capabilities built in **Phase 0** and extended through **Phase 9** — including the Akai public website/pricing/admissions portal, SaaS subscriptions/quotas/Razorpay & WhatsApp billing, ECDSA P-256 licensing, staff payroll, online fee checkout, external email/SMS adapters, transport stop fees, dark mode UI, and Cloudflare Workers web proxy). Remaining external launch gates (pilot school UAT, legal/privacy sign-off, external security audit) are tracked in §17.
 
 ### Phase 0 — Foundation and Engineering Setup
 
@@ -1531,7 +1542,7 @@ Tasks:
 - Roles and permissions (including permission matrix seeding).
 - Academic years, terms and school calendar.
 - Classes, sections and subjects; elective groups.
-- Student admission.
+- Student admission (including one-click conversion from approved `admission_applications` via `POST /api/v1/website/admissions/:id/convert`, creating student, guardian, enrollment, and mandatory subjects atomically within quota limits).
 - Guardian management.
 - Teacher and staff management; teacher and class-teacher assignments.
 - Student and staff documents and photographs.
@@ -1658,6 +1669,18 @@ Tasks:
 
 Deliverable: Monetizable SaaS billing, quota enforcement, and edge-ready web deployment.
 
+### Phase 9 — Payroll, Online Fees, Notifications, WhatsApp Checkout & Operational Polish
+
+Tasks:
+- Staff Payroll (`0008_phase9_payroll` with `FORCE ROW LEVEL SECURITY`): `staff_salary_structures`, `payroll_runs`, `payslips`, staff bulk attendance (`/api/v1/attendance/staff`, `/staff-bulk`) driving absence deductions, `pdfkit` payslip PDFs (`/api/v1/payroll/payslips/:id.pdf`), and balanced Accounting journal posting (`/api/v1/payroll/runs/:id/post`), plus Payroll management UI in `StaffPage`.
+- Admission-to-Student Conversion (`POST /api/v1/website/admissions/:id/convert`) creating student, guardian, active enrollment, and mandatory subjects within plan quotas.
+- Fee & Portal Enhancements: idempotent bulk structure invoicing (`/api/v1/fees/invoices/bulk`), automated fee-due reminders (`/api/v1/fees/reminders`), Razorpay online student invoice checkout (`/api/v1/fees/invoices/:id/online-order`, `/verify-online`) integrated into `StudentPortalPanel`, and parent/student access to report card PDFs.
+- Notifications & External Messaging (`messaging.ts`): automated guardian absence alerts (`attendance_absent`) and Resend/Email-webhook + Twilio/SMS-webhook external delivery adapters wired to BullMQ `notification_deliveries`.
+- Public Pricing, WhatsApp Checkout & ECDSA P-256 Licensing (`0009_whatsapp_licensing`): public `/public/:schoolSlug/pricing` page with `wa.me` plan links, `/api/v1/billing/whatsapp-request`, ECDSA P-256 (`prime256v1`) `SMS-INST-...` key issuing, replay-protected activation (`/billing/license/activate`), deactivation (`/billing/license/deactivate` → `SMS-DEACT-...`), and cross-installation transfer (`/platform/licenses/transfer`), managed in `PlatformPage?tab=licenses` and `SettingsPage`.
+- Transport Stop Fees & Portal Polish (`0010_transport_stop_fee`): `route_stops.monthly_fee`, route/stop editing, bulk boarding/drop-off attendance (`/api/v1/transport/attendance`, `/attendance/bulk`), driver/guardian contact & borrower/resident enrichment across Transport/Library/Hostel, permission-guarded UI actions (`can(...)`), and startup `ensureAdditiveSchema()`.
+
+Deliverable: End-to-end operational ERP with payroll, external messaging, online fee checkout, WhatsApp/ECDSA licensing, and enriched portals.
+
 ### Indicative Schedule
 
 Planning assumption: a team of 3–4 experienced engineers plus part-time QA and design. This estimate replaces the 18–24 week figure in v1.0, which did not cover the cross-cutting services, additional modules and pilot phase now specified. It MUST be validated by engineering planning before commitment.
@@ -1774,22 +1797,23 @@ Every module MUST have:
 | Edge Frontend Proxy | Cloudflare Workers (`@cloudflare/vite-plugin`, `apps/web/src/worker.ts`) | Implemented |
 | HTTP client | Standardized Fetch wrapper (`X-CSRF-Token`) | Implemented |
 | Charts | Recharts (decided in D1; not yet installed in `apps/web`, dashboards currently use Bootstrap cards) | Deferred in bundle (D1) |
-| Database | PostgreSQL 16 | Implemented |
+| Database | PostgreSQL 16 (migrations `0001`–`0010` + startup `ensureAdditiveSchema()`) | Implemented |
 | ORM | Prisma 6 | Implemented |
 | API | REST / JSON | Implemented |
 | API documentation | OpenAPI 3.1 (`/docs`, `/openapi.json`) | Implemented |
 | Authentication | Secure server-managed sessions (`Argon2id` + HTTP-only cookie + CSRF) | Implemented |
-| Authorization | RBAC + record-level permissions + `forTenant` + PostgreSQL RLS (`0004`–`0006`) | Implemented |
-| SaaS Billing | Razorpay Subscriptions + HMAC-SHA256 webhooks (`0007`) + quota enforcement | Implemented |
+| Authorization | RBAC + record-level permissions + `forTenant` + PostgreSQL RLS (`0004`–`0006`, `0008`) | Implemented |
+| SaaS Billing & Licensing | Razorpay Subscriptions + HMAC-SHA256 webhooks (`0007`), quota enforcement, WhatsApp Checkout & ECDSA P-256 (`0009`), HMAC offline licence verify | Implemented |
+| External Messaging | Resend / Email Webhook + Twilio / SMS Webhook adapters (`messaging.ts`) + BullMQ retries | Implemented |
 | Architecture | Modular monolith | Implemented |
 | SaaS tenancy | Shared multi-tenant database (`APP_MODE=saas`) | Implemented |
 | Standalone | Independent deployment and database (`APP_MODE=standalone`) | Implemented |
 | File storage | Local + S3-compatible object storage behind `StorageAdapter` | Implemented |
 | Containerization | Docker (`docker/docker-compose*.yml`) or native PostgreSQL 16 + Redis 7 | Implemented |
 | Background jobs | BullMQ + Redis 7 | Implemented (D2) |
-| PDF / Exports | `pdfkit` (PDF) + `exceljs` (Excel/CSV) | Implemented (D3) |
-| Public website rendering | Backend server-side rendering + `/website` CMS + admissions/inquiries | Implemented (D4) |
-| Testing | Vitest + Supertest (52 API tests / 11 files, 6 Web tests / 1 file) | Implemented (unit/integration/RLS/billing) |
+| PDF / Exports | `pdfkit` (receipts, report cards, payslips) + `exceljs` (Excel/CSV) | Implemented (D3) |
+| Public website rendering | Backend server-side rendering (incl. `/pricing`) + `/website` CMS + admissions/inquiries | Implemented (D4) |
+| Testing | Vitest + Supertest (59 API tests / 13 files, 6 Web tests / 1 file) | Implemented (unit/integration/RLS/billing/payroll/licensing) |
 | Documentation | Markdown | Decided |
 
 ---
@@ -1797,12 +1821,12 @@ Every module MUST have:
 ## 17. Final Product Acceptance Criteria & Verified Implementation Status
 
 **Verified Codebase Baseline (Current Release):**
-- **Implemented & Verified Phases (`0`–`8` + Akai Public Portal, Billing & Dark Mode):** Core foundation, RBAC & grouped sidebar shell with isolated SaaS `Platform` navigation (`Schools`, `Subscription Plans`, `Platform Audit Logs`), light/dark `ThemeToggle`, permission-filtered & Superadmin dashboard cards, academics/students/staff/attendance/timetable/exams/online exams/homework/promotions, fees (`pdfkit` + `exceljs`) & double-entry accounting, library/transport/hostel/BullMQ notifications, role dashboards & reports, SSR school website (`home`, `about`, `academics`, `classes`, `teachers`, `admissions`, `events`, `news`, `gallery`, `contact`), public Admission Applications (`admission_applications`) & Contact Inquiries (`contact_inquiries`), `/website` CMS, `/login` + `/forgot-password` + `/reset-password` + demo-scoped 9-role Quick Sign In, SaaS onboarding (`/api/v1/platform`), plan quotas (`FOR UPDATE` serialized & reactivation-checked) & Razorpay subscription billing (`/api/v1/billing`), offline licence check (`/api/v1/settings/license/verify`), school JSON export (`/api/v1/settings/export.json`), Cloudflare Workers web proxy (`apps/web/src/worker.ts`), and PostgreSQL `FORCE ROW LEVEL SECURITY` + billing migrations (`0001`–`0007`).
-- **Automated Checks:** `pnpm typecheck`, `pnpm build`, and `pnpm test` (`@school-erp/contracts` ok, `@school-erp/api`: 11 test files / 52 tests passing including live cross-tenant, PostgreSQL RLS, and Phase 8 subscription/billing checks, `@school-erp/web`: 1 test file / 6 tests passing).
+- **Implemented & Verified Phases (`0`–`9` + WhatsApp/ECDSA Licensing & Operational Portals):** Core foundation, RBAC & grouped sidebar shell with isolated SaaS `Platform` navigation (`Schools`, `Subscription Plans`, `Licenses & WhatsApp`, `Platform Audit Logs`), light/dark `ThemeToggle`, permission-filtered dashboard cards & permission-guarded UI actions (`can(...)`), academics/students/staff/payroll (`staff_salary_structures`, `payroll_runs`, `payslips` + `pdfkit` payslips & accounting journal posting)/attendance (student + staff bulk & guardian absence alerts)/timetable/exams/online exams/homework/promotions, fees (`pdfkit` + `exceljs` + bulk structure invoicing + reminders + Razorpay online invoice checkout) & double-entry accounting, library/transport (stop-wise `monthly_fee` + bulk boarding/drop attendance + enriched contacts)/hostel/BullMQ notifications (Resend/Email & Twilio/SMS adapters), enriched `StudentPortalPanel` & reports, SSR school website (`home`, `about`, `academics`, `classes`, `teachers`, `admissions`, `events`, `news`, `gallery`, `pricing`, `contact`), public Admission Applications (`admission_applications` + one-click student conversion) & Contact Inquiries (`contact_inquiries`), `/website` CMS, `/login` + `/forgot-password` + `/reset-password` + demo-scoped 9-role Quick Sign In, SaaS onboarding (`/api/v1/platform`), plan quotas (`FOR UPDATE` serialized & reactivation-checked) & Razorpay subscription billing (`/api/v1/billing`), WhatsApp subscription requests & ECDSA P-256 (`prime256v1`) license issuing/activation/deactivation/transfer (`0009`), offline HMAC licence check (`/api/v1/settings/license/verify`), school JSON export (`/api/v1/settings/export.json`), Cloudflare Workers web proxy (`apps/web/src/worker.ts`), startup `ensureAdditiveSchema()`, and PostgreSQL `FORCE ROW LEVEL SECURITY` + migrations (`0001`–`0010`).
+- **Automated Checks:** `pnpm typecheck`, `pnpm build`, and `pnpm test` (`@school-erp/contracts` ok, `@school-erp/api`: 13 test files / 59 tests passing including live cross-tenant, PostgreSQL RLS, Phase 8 subscription/billing, Phase 9 payroll/fees/alerts, and WhatsApp/ECDSA licensing checks, `@school-erp/web`: 1 test file / 6 tests passing).
 - **Remaining PRD Gaps (Codebase vs. Spec):**
   - *Support grant revocation & school entry (§4.1):* `POST /api/v1/platform/schools/:id/support-grant` creates and logs break-glass grants (`support_access_grants`), but there is no API/UI to revoke an active grant (`revokedAt`), and `switchActiveSchool` only checks `SchoolMembership` rather than allowing temporary school entry via an active grant.
   - *Plan editing & restricted platform admins (§4.1):* Platform API supports creating/listing plans (`GET`/`POST /api/v1/platform/plans`), but lacks `PATCH /api/v1/platform/plans/:id` to edit/deactivate plans and lacks UI/API to manage restricted sub-platform admin accounts (`platform_admins`, currently `users.is_platform_admin`).
-  - *Platform health & deferred UI/pre-launch gates (§8.2, §16, §17):* Superadmin dashboard does not yet display live `/readyz`/Redis queue health or Recharts graphs (`D1`); `i18next` translation bundles, automated browser E2E tests, external security/accessibility audits, legal/DPDP sign-off, and pilot school UAT remain pre-launch/deferred.
+  - *Deferred schema tables & pre-launch gates (§6.3, §8.2, §16, §17):* `school_domains`, `school_integrations`, `website_menus`, `website_galleries`, and `website_media` remain deferred; Superadmin dashboard does not yet display live `/readyz`/Redis queue health or Recharts graphs (`D1`); `i18next` translation bundles, automated browser E2E tests, external security/accessibility audits, legal/DPDP sign-off, and pilot school UAT remain pre-launch/deferred.
 
 The School ERP can be considered ready for its initial production release when:
 
@@ -1867,7 +1891,7 @@ The School ERP can be considered ready for its initial production release when:
 
 This PRD documents both the functional/technical baseline and the implemented **Akai** codebase across multi-school SaaS (`APP_MODE=saas`) and standalone (`APP_MODE=standalone`) deployments.
 
-Phases 0–8 (including the Akai public website/admissions portal, SaaS plan quotas & Razorpay billing, dark mode UI, and Cloudflare Workers web proxy) are implemented and verified against unit, integration, billing, and PostgreSQL RLS suites; pilot school UAT, legal/privacy sign-off, external security audit, and browser E2E automation remain pre-production gates before live school rollout.
+Phases 0–9 (including the Akai public website/pricing/admissions portal, SaaS plan quotas & Razorpay billing, WhatsApp checkout & ECDSA P-256 licensing, staff payroll, online fee checkout, external email/SMS adapters, transport stop fees, dark mode UI, and Cloudflare Workers web proxy) are implemented and verified against unit, integration, billing, payroll, licensing, and PostgreSQL RLS suites; pilot school UAT, legal/privacy sign-off, external security audit, and browser E2E automation remain pre-production gates before live school rollout.
 
 ---
 
@@ -1922,3 +1946,15 @@ Phases 0–8 (including the Akai public website/admissions portal, SaaS plan quo
 | 28 | Schedule optimistic | Revised to 30–38 weeks, MVP 15–20 weeks, to be validated (§12) |
 | 29 | No requirement IDs, metrics, assumptions, risks, glossary, change log | Added IDs, §1.4–1.6, §18, Appendices A–B |
 | 30 | Status "Finalized" despite open items | Status changed to Draft with §19 open decisions |
+
+---
+
+## Appendix C — Codebase Sync (v1.1 to v1.2)
+
+| # | Area | Update in v1.2 |
+|---|---|---|
+| 1 | Staff Payroll & Staff Attendance (`M03`, `M05`, §6.3, §7) | Added `0008_phase9_payroll` (`staff_salary_structures`, `payroll_runs`, `payslips` with RLS), `/api/v1/payroll` + `pdfkit` payslips + accounting posting, `/api/v1/attendance/staff*`, and `StaffPage` payroll UI. |
+| 2 | Fee Enhancements & Parent/Student Portal (`M10`, §1.4, §4.4, §7) | Documented bulk invoicing (`/fees/invoices/bulk`), automated due reminders (`/fees/reminders`), Razorpay online student invoice checkout (`/online-order`, `/verify-online`), and `StudentPortalPanel` enhancements. |
+| 3 | External Messaging & Admission Conversion (`M02`, `M15`, §3.5) | Documented Resend/Email-webhook & Twilio/SMS-webhook adapters (`messaging.ts`), automated guardian absence alerts, and admission-to-student conversion (`POST /website/admissions/:id/convert`). |
+| 4 | Public Pricing, WhatsApp Checkout & ECDSA Licensing (`M01`, `M17`, §2.4, §6.3) | Added `/public/:schoolSlug/pricing`, `0009_whatsapp_licensing` (`subscription_licenses`, `active_license_key`), `/billing/whatsapp-request`, `/billing/license/activate|deactivate`, and `/platform/licenses/*` + `PlatformPage?tab=licenses`. |
+| 5 | Transport Stop Fees & Operational Polish (`M13`, §3.1, §3.2) | Added `0010_transport_stop_fee` (`route_stops.monthly_fee`), `/transport/attendance/bulk`, enriched Library/Hostel/Transport portals, `can(...)` UI permission guards, startup `ensureAdditiveSchema()`, and updated test counts (`59` API / `6` Web tests). |
