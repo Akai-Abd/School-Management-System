@@ -144,14 +144,23 @@ export function StudentPortalPanel({ students }: { students: PortalStudent[] }) 
     }
   }
 
+  const attendancePct =
+    student.attendanceSummary.total > 0
+      ? Math.round((student.attendanceSummary.present / student.attendanceSummary.total) * 100)
+      : 0;
+  const totalBalance = student.invoices.reduce((sum, inv) => {
+    const net = Math.max(0, inv.totalAmount - inv.discountAmount);
+    return sum + Math.max(0, net - inv.paidAmount);
+  }, 0);
+  const pendingHomework = student.homework.filter((hw) => !hw.submitted).length;
+
   return (
-    <div className="card border-0 shadow-sm p-3">
+    <div className="card p-3 p-md-4">
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
-          <h2 className="h5 mb-0">Student &amp; Parent Portal</h2>
+          <h2 className="h5 mb-1">Student &amp; Parent Portal</h2>
           <div className="small text-muted">
-            {student.name} (<code>{student.admissionNumber}</code>) · {student.enrollment} · Attendance{' '}
-            {student.attendanceSummary.present}/{student.attendanceSummary.total}
+            {student.name} (<code>{student.admissionNumber}</code>) &middot; {student.enrollment}
           </div>
           {student.transport && (
             <div className="small text-muted mt-1">
@@ -179,6 +188,39 @@ export function StudentPortalPanel({ students }: { students: PortalStudent[] }) 
             ))}
           </select>
         )}
+      </div>
+
+      <div className="row g-3 mb-3">
+        <div className="col-md-4">
+          <div className="stat-card">
+            <span className="stat-icon i-teal"><i className="bi bi-calendar2-check" aria-hidden="true" /></span>
+            <div>
+              <div className="stat-label">Attendance</div>
+              <div className="stat-value">{attendancePct}%</div>
+              <div className="stat-note">{student.attendanceSummary.present}/{student.attendanceSummary.total} days present</div>
+            </div>
+          </div>
+        </div>
+        <div className="col-md-4">
+          <div className="stat-card">
+            <span className={`stat-icon ${totalBalance > 0 ? 'i-amber' : 'i-green'}`}><i className="bi bi-receipt" aria-hidden="true" /></span>
+            <div>
+              <div className="stat-label">Fee Balance Due</div>
+              <div className="stat-value">{totalBalance.toFixed(2)}</div>
+              <div className="stat-note">{student.invoices.length} total invoices</div>
+            </div>
+          </div>
+        </div>
+        <div className="col-md-4">
+          <div className="stat-card">
+            <span className="stat-icon i-primary"><i className="bi bi-book" aria-hidden="true" /></span>
+            <div>
+              <div className="stat-label">Pending Homework</div>
+              <div className="stat-value">{pendingHomework}</div>
+              <div className="stat-note">{student.homework.length} assigned tasks</div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {notice && <div className="alert alert-info py-2">{notice}</div>}
@@ -238,7 +280,7 @@ export function StudentPortalPanel({ students }: { students: PortalStudent[] }) 
                     <tr key={`${r.examName}-${r.subjectName}-${idx}`}>
                       <td>{r.examName}</td>
                       <td>{r.subjectName}</td>
-                      <td>{r.status}</td>
+                      <td><span className={`badge ${r.status === 'present' ? 'text-bg-success' : 'text-bg-secondary'}`}>{r.status}</span></td>
                       <td>{r.status === 'present' ? `${r.marksObtained ?? 0} / ${r.maxMarks}` : '—'}</td>
                       <td>{r.passingMarks}</td>
                     </tr>
@@ -283,7 +325,21 @@ export function StudentPortalPanel({ students }: { students: PortalStudent[] }) 
                         <td>{net.toFixed(2)}</td>
                         <td>{inv.paidAmount.toFixed(2)}</td>
                         <td>{balance.toFixed(2)}</td>
-                        <td><span className="badge text-bg-secondary">{inv.status}</span></td>
+                        <td>
+                          <span
+                            className={`badge ${
+                              inv.status === 'paid'
+                                ? 'text-bg-success'
+                                : inv.status === 'overdue'
+                                  ? 'text-bg-danger'
+                                  : inv.status === 'partial'
+                                    ? 'text-bg-info'
+                                    : 'text-bg-secondary'
+                            }`}
+                          >
+                            {inv.status}
+                          </span>
+                        </td>
                         <td>
                           {balance > 0 && inv.status !== 'cancelled' ? (
                             <button

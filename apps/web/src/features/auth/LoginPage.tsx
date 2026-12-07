@@ -80,7 +80,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthCardLayout title="Sign In" subtitle="Use your school account to access your dashboard.">
+    <AuthCardLayout title="Sign In" subtitle="Use your school account to access your dashboard." split>
       {serverError && (
         <div className="alert alert-danger py-2 small" role="alert">
           {serverError}

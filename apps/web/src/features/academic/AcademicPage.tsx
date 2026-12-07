@@ -216,19 +216,21 @@ export function AcademicPage() {
                 </form>
               </div>
             </div>
-            <table className="table table-sm mb-0">
-              <thead>
-                <tr><th>Class</th><th>Sections</th></tr>
-              </thead>
-              <tbody>
-                {classes.map((c) => (
-                  <tr key={c.id}>
-                    <td>{c.name}</td>
-                    <td>{c.sections.map((s) => s.name).join(', ') || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-responsive">
+              <table className="table table-sm mb-0">
+                <thead>
+                  <tr><th>Class</th><th>Sections</th></tr>
+                </thead>
+                <tbody>
+                  {classes.map((c) => (
+                    <tr key={c.id}>
+                      <td>{c.name}</td>
+                      <td>{c.sections.map((s) => s.name).join(', ') || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>

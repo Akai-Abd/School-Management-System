@@ -238,19 +238,21 @@ export function WebsitePage() {
         {!(webQuery.data?.pages.length) ? (
           <EmptyState title="No Custom Pages" description="Create and publish a page above." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead><tr><th>Slug</th><th>Title</th><th>Status</th><th>Link</th></tr></thead>
-            <tbody>
-              {webQuery.data.pages.map((p) => (
-                <tr key={p.id}>
-                  <td><code>{p.slug}</code></td>
-                  <td>{p.title}</td>
-                  <td><span className={`badge ${p.status === 'published' ? 'bg-success' : 'text-bg-secondary'}`}>{p.status}</span></td>
-                  <td>{p.status === 'published' ? <a href={`${publicUrl}/${p.slug}`} target="_blank" rel="noreferrer">View</a> : 'Hidden'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead><tr><th>Slug</th><th>Title</th><th>Status</th><th>Link</th></tr></thead>
+              <tbody>
+                {webQuery.data.pages.map((p) => (
+                  <tr key={p.id}>
+                    <td><code>{p.slug}</code></td>
+                    <td>{p.title}</td>
+                    <td><span className={`badge ${p.status === 'published' ? 'bg-success' : 'text-bg-secondary'}`}>{p.status}</span></td>
+                    <td>{p.status === 'published' ? <a href={`${publicUrl}/${p.slug}`} target="_blank" rel="noreferrer">View</a> : 'Hidden'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 

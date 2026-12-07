@@ -220,61 +220,65 @@ export function HostelPage() {
         {hostels.length === 0 ? (
           <EmptyState title="No Hostels" description="Add a hostel building above." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead><tr><th>Hostel</th><th>Rooms</th><th>Occupied Beds</th><th>Room Breakdown</th></tr></thead>
-            <tbody>
-              {hostels.map((h) => {
-                const allBeds = h.rooms.flatMap((r) => r.beds);
-                const occupied = allBeds.filter((b) => b.isOccupied).length;
-                return (
-                  <tr key={h.id}>
-                    <td>{h.name}</td>
-                    <td>{h.rooms.length}</td>
-                    <td>{occupied}/{allBeds.length}</td>
-                    <td className="small text-muted">
-                      {h.rooms.map((r) => `${r.roomNumber} (${r.beds.filter((b) => b.isOccupied).length}/${r.beds.length})`).join(', ') || '—'}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead><tr><th>Hostel</th><th>Rooms</th><th>Occupied Beds</th><th>Room Breakdown</th></tr></thead>
+              <tbody>
+                {hostels.map((h) => {
+                  const allBeds = h.rooms.flatMap((r) => r.beds);
+                  const occupied = allBeds.filter((b) => b.isOccupied).length;
+                  return (
+                    <tr key={h.id}>
+                      <td>{h.name}</td>
+                      <td>{h.rooms.length}</td>
+                      <td>{occupied}/{allBeds.length}</td>
+                      <td className="small text-muted">
+                        {h.rooms.map((r) => `${r.roomNumber} (${r.beds.filter((b) => b.isOccupied).length}/${r.beds.length})`).join(', ') || '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
       {allocations.length > 0 && (
         <div className="card border-0 shadow-sm p-3">
           <h2 className="h5 mb-3">Active Allocations ({allocations.length})</h2>
-          <table className="table table-sm align-middle mb-0">
-            <thead>
-              <tr>
-                <th>Student</th>
-                <th>Hostel / Room / Bed</th>
-                <th>Allocated</th>
-                {canUpdate && <th>Action</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {allocations.map((a) => (
-                <tr key={a.id}>
-                  <td>{a.studentName} {a.admissionNumber && <code className="small">({a.admissionNumber})</code>}</td>
-                  <td>{a.bed.room.hostel.name} · Room {a.bed.room.roomNumber} · Bed {a.bed.bedCode}</td>
-                  <td className="small">{a.allocatedAt.slice(0, 10)}</td>
-                  {canUpdate && (
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline-danger py-0"
-                        onClick={() => vacateBed.mutate(a.id)}
-                      >
-                        Vacate
-                      </button>
-                    </td>
-                  )}
+          <div className="table-responsive">
+            <table className="table table-sm align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Hostel / Room / Bed</th>
+                  <th>Allocated</th>
+                  {canUpdate && <th>Action</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {allocations.map((a) => (
+                  <tr key={a.id}>
+                    <td>{a.studentName} {a.admissionNumber && <code className="small">({a.admissionNumber})</code>}</td>
+                    <td>{a.bed.room.hostel.name} · Room {a.bed.room.roomNumber} · Bed {a.bed.bedCode}</td>
+                    <td className="small">{a.allocatedAt.slice(0, 10)}</td>
+                    {canUpdate && (
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger py-0"
+                          onClick={() => vacateBed.mutate(a.id)}
+                        >
+                          Vacate
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

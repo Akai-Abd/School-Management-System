@@ -287,12 +287,12 @@ export function PlatformPage() {
           >
             <h2 className="h6 mb-2">Onboard New School</h2>
             <div className="row g-2">
-              <div className="col-md-2"><input name="name" className="form-control form-control-sm" placeholder="School Name" required /></div>
-              <div className="col-md-2"><input name="slug" className="form-control form-control-sm" placeholder="school-slug" required /></div>
-              <div className="col-md-2"><input name="adminName" className="form-control form-control-sm" placeholder="Admin Name" required /></div>
-              <div className="col-md-2"><input name="adminEmail" type="email" className="form-control form-control-sm" placeholder="Admin Email" required /></div>
-              <div className="col-md-2"><input name="adminPassword" type="password" minLength={10} className="form-control form-control-sm" placeholder="Temp Password" required /></div>
-              <div className="col-md-2">
+              <div className="col-sm-6 col-md-3"><input name="name" className="form-control form-control-sm" placeholder="School Name" required /></div>
+              <div className="col-sm-6 col-md-3"><input name="slug" className="form-control form-control-sm" placeholder="school-slug" required /></div>
+              <div className="col-sm-6 col-md-3"><input name="adminName" className="form-control form-control-sm" placeholder="Admin Name" required /></div>
+              <div className="col-sm-6 col-md-3"><input name="adminEmail" type="email" className="form-control form-control-sm" placeholder="Admin Email" required /></div>
+              <div className="col-sm-6 col-md-3"><input name="adminPassword" type="password" minLength={10} className="form-control form-control-sm" placeholder="Temp Password (10+ chars)" required /></div>
+              <div className="col-sm-6 col-md-3">
                 <select name="planId" className="form-select form-select-sm" defaultValue="">
                   <option value="">All modules (no plan)</option>
                   {plans.map((p) => (
@@ -300,11 +300,11 @@ export function PlatformPage() {
                   ))}
                 </select>
               </div>
-              <div className="col-md-2">
+              <div className="col-sm-6 col-md-3">
                 <input name="trialDays" type="number" min={0} max={365} className="form-control form-control-sm" placeholder="Trial days (opt.)" />
               </div>
-              <div className="col-md-2">
-                <button type="submit" className="btn btn-sm btn-primary w-100" disabled={onboardSchool.isPending}>Onboard School</button>
+              <div className="col-sm-6 col-md-3">
+                <button type="submit" className="btn btn-sm btn-primary w-100 text-nowrap" disabled={onboardSchool.isPending}>Onboard School</button>
               </div>
             </div>
           </form>
@@ -442,18 +442,20 @@ export function PlatformPage() {
           {activeGrants.length > 0 && (
             <div className="card border-0 shadow-sm p-3">
               <h2 className="h6 mb-2">Active Support Access Grants</h2>
-              <table className="table table-sm mb-0">
-                <thead><tr><th>School ID</th><th>Reason</th><th>Expires</th></tr></thead>
-                <tbody>
-                  {activeGrants.map((g) => (
-                    <tr key={g.id}>
-                      <td><code>{g.schoolId}</code></td>
-                      <td>{g.reason}</td>
-                      <td className="small">{new Date(g.expiresAt).toLocaleString()}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="table-responsive">
+                <table className="table table-sm mb-0">
+                  <thead><tr><th>School ID</th><th>Reason</th><th>Expires</th></tr></thead>
+                  <tbody>
+                    {activeGrants.map((g) => (
+                      <tr key={g.id}>
+                        <td><code>{g.schoolId}</code></td>
+                        <td>{g.reason}</td>
+                        <td className="small">{new Date(g.expiresAt).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -519,23 +521,25 @@ export function PlatformPage() {
             {!plans.length ? (
               <EmptyState title="No Plans" description="Create a subscription plan above." />
             ) : (
-              <table className="table table-sm mb-0">
-                <thead>
-                  <tr><th>Code</th><th>Name</th><th>Monthly (INR)</th><th>Limits</th><th>Modules</th><th>Razorpay Plan</th></tr>
-                </thead>
-                <tbody>
-                  {plans.map((p) => (
-                    <tr key={p.id}>
-                      <td><code>{p.code}</code></td>
-                      <td>{p.name}</td>
-                      <td>₹{p.priceMonthlyInr}</td>
-                      <td className="small">{p.maxStudents} students / {p.maxStaff} staff</td>
-                      <td className="small">{p.enabledModulesJson.join(', ')}</td>
-                      <td><code>{p.razorpayPlanId ?? 'auto'}</code></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="table-responsive">
+                <table className="table table-sm mb-0">
+                  <thead>
+                    <tr><th>Code</th><th>Name</th><th>Monthly (INR)</th><th>Limits</th><th>Modules</th><th>Razorpay Plan</th></tr>
+                  </thead>
+                  <tbody>
+                    {plans.map((p) => (
+                      <tr key={p.id}>
+                        <td><code>{p.code}</code></td>
+                        <td>{p.name}</td>
+                        <td>₹{p.priceMonthlyInr}</td>
+                        <td className="small">{p.maxStudents} students / {p.maxStaff} staff</td>
+                        <td className="small">{p.enabledModulesJson.join(', ')}</td>
+                        <td><code>{p.razorpayPlanId ?? 'auto'}</code></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </div>
@@ -550,28 +554,28 @@ export function PlatformPage() {
           ) : (
             <>
               <div className="row g-3">
-                <div className="col-md-3">
-                  <div className="card border-0 shadow-sm p-3">
-                    <div className="small text-muted">Pending WhatsApp</div>
-                    <div className="h4 mb-0">{licensesQuery.data.stats.pendingWhatsapp}</div>
+                <div className="col-sm-6 col-md-3">
+                  <div className="stat-card">
+                    <span className="stat-icon i-amber"><i className="bi bi-whatsapp" aria-hidden="true" /></span>
+                    <div><div className="stat-label">Pending WhatsApp</div><div className="stat-value">{licensesQuery.data.stats.pendingWhatsapp}</div></div>
                   </div>
                 </div>
-                <div className="col-md-3">
-                  <div className="card border-0 shadow-sm p-3">
-                    <div className="small text-muted">Active Licenses</div>
-                    <div className="h4 mb-0">{licensesQuery.data.stats.active}</div>
+                <div className="col-sm-6 col-md-3">
+                  <div className="stat-card">
+                    <span className="stat-icon i-green"><i className="bi bi-key" aria-hidden="true" /></span>
+                    <div><div className="stat-label">Active Licenses</div><div className="stat-value text-success">{licensesQuery.data.stats.active}</div></div>
                   </div>
                 </div>
-                <div className="col-md-3">
-                  <div className="card border-0 shadow-sm p-3">
-                    <div className="small text-muted">Transfers</div>
-                    <div className="h4 mb-0">{licensesQuery.data.stats.transfers}</div>
+                <div className="col-sm-6 col-md-3">
+                  <div className="stat-card">
+                    <span className="stat-icon i-blue"><i className="bi bi-arrow-left-right" aria-hidden="true" /></span>
+                    <div><div className="stat-label">Transfers</div><div className="stat-value">{licensesQuery.data.stats.transfers}</div></div>
                   </div>
                 </div>
-                <div className="col-md-3">
-                  <div className="card border-0 shadow-sm p-3">
-                    <div className="small text-muted">Total Records</div>
-                    <div className="h4 mb-0">{licensesQuery.data.stats.total}</div>
+                <div className="col-sm-6 col-md-3">
+                  <div className="stat-card">
+                    <span className="stat-icon i-primary"><i className="bi bi-collection" aria-hidden="true" /></span>
+                    <div><div className="stat-label">Total Records</div><div className="stat-value">{licensesQuery.data.stats.total}</div></div>
                   </div>
                 </div>
               </div>
@@ -943,20 +947,22 @@ export function PlatformPage() {
           ) : !(auditLogsQuery.data?.items.length) ? (
             <EmptyState title="No Audit Entries" description="Platform actions will appear here." />
           ) : (
-            <table className="table table-sm mb-0">
-              <thead><tr><th>Time</th><th>Action</th><th>School ID</th><th>Actor</th><th>Metadata</th></tr></thead>
-              <tbody>
-                {auditLogsQuery.data.items.map((log) => (
-                  <tr key={log.id}>
-                    <td className="small text-muted">{new Date(log.createdAt).toLocaleString()}</td>
-                    <td><code>{log.action}</code></td>
-                    <td className="small"><code>{log.schoolId ?? '—'}</code></td>
-                    <td className="small"><code>{log.actorUserId}</code></td>
-                    <td className="small"><code>{log.metadata ? JSON.stringify(log.metadata) : '—'}</code></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-responsive">
+              <table className="table table-sm mb-0">
+                <thead><tr><th>Time</th><th>Action</th><th>School ID</th><th>Actor</th><th>Metadata</th></tr></thead>
+                <tbody>
+                  {auditLogsQuery.data.items.map((log) => (
+                    <tr key={log.id}>
+                      <td className="small text-muted">{new Date(log.createdAt).toLocaleString()}</td>
+                      <td><code>{log.action}</code></td>
+                      <td className="small"><code>{log.schoolId ?? '—'}</code></td>
+                      <td className="small"><code>{log.actorUserId}</code></td>
+                      <td className="small"><code>{log.metadata ? JSON.stringify(log.metadata) : '—'}</code></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}

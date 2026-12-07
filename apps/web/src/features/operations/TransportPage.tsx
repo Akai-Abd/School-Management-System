@@ -483,22 +483,24 @@ export function TransportPage() {
                   {r.stops.length === 0 ? (
                     <div className="small text-muted">No stops configured yet.</div>
                   ) : (
-                    <table className="table table-sm mb-0">
-                      <thead>
-                        <tr><th>#</th><th>Stop</th><th>Pickup</th><th>Drop</th><th>Monthly Fee</th></tr>
-                      </thead>
-                      <tbody>
-                        {r.stops.map((s) => (
-                          <tr key={s.id}>
-                            <td>{s.stopOrder}</td>
-                            <td>{s.name}</td>
-                            <td>{s.pickupTime}</td>
-                            <td>{s.dropTime}</td>
-                            <td>₹{Number(s.monthlyFee).toLocaleString('en-IN')}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    <div className="table-responsive">
+                      <table className="table table-sm mb-0">
+                        <thead>
+                          <tr><th>#</th><th>Stop</th><th>Pickup</th><th>Drop</th><th>Monthly Fee</th></tr>
+                        </thead>
+                        <tbody>
+                          {r.stops.map((s) => (
+                            <tr key={s.id}>
+                              <td>{s.stopOrder}</td>
+                              <td>{s.name}</td>
+                              <td>{s.pickupTime}</td>
+                              <td>{s.dropTime}</td>
+                              <td>₹{Number(s.monthlyFee).toLocaleString('en-IN')}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </div>
               ))}
@@ -536,7 +538,7 @@ export function TransportPage() {
                   <input name="reg" className="form-control form-control-sm" placeholder="KA-01-AB-1234" required />
                 </div>
                 <div className="col-md-2">
-                  <input name="cap" type="number" min={1} max={120} className="form-control form-control-sm" placeholder="Capacity (40)" required />
+                  <input name="cap" type="number" min={1} max={120} className="form-control form-control-sm" placeholder="Seats (40)" required />
                 </div>
                 {canViewStaff && (
                   <div className="col-md-3">

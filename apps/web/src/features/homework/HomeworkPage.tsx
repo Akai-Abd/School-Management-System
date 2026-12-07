@@ -78,9 +78,9 @@ export function HomeworkPage() {
               {(subjectsQuery.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </div>
-          <div className="col-md-3"><input name="title" className="form-control form-control-sm" placeholder="Assignment title" required /></div>
+          <div className="col-md-2"><input name="title" className="form-control form-control-sm" placeholder="Assignment title" required /></div>
           <div className="col-md-2"><input name="dueDate" type="date" className="form-control form-control-sm" required /></div>
-          <div className="col-md-1"><button type="submit" className="btn btn-sm btn-primary w-100">Assign</button></div>
+          <div className="col-md-2"><button type="submit" className="btn btn-sm btn-primary w-100 text-nowrap">Assign</button></div>
           <div className="col-12"><input name="description" className="form-control form-control-sm" placeholder="Instructions..." required /></div>
         </div>
       </form>
@@ -89,20 +89,22 @@ export function HomeworkPage() {
         {items.length === 0 ? (
           <EmptyState title="No Homework Assigned" description="Assignments created above appear here." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr><th>Title</th><th>Due Date</th><th>Submissions</th></tr>
-            </thead>
-            <tbody>
-              {items.map((hw) => (
-                <tr key={hw.id}>
-                  <td>{hw.title}</td>
-                  <td>{hw.dueDate.slice(0, 10)}</td>
-                  <td>{hw.submissions.length}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr><th>Title</th><th>Due Date</th><th>Submissions</th></tr>
+              </thead>
+              <tbody>
+                {items.map((hw) => (
+                  <tr key={hw.id}>
+                    <td>{hw.title}</td>
+                    <td>{hw.dueDate.slice(0, 10)}</td>
+                    <td>{hw.submissions.length}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

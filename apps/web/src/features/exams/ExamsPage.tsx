@@ -86,28 +86,30 @@ export function ExamsPage() {
         {exams.length === 0 ? (
           <EmptyState title="No Examinations" description="Create an examination above." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr><th>Exam</th><th>Category</th><th>Subjects</th><th>Status</th><th>Action</th></tr>
-            </thead>
-            <tbody>
-              {exams.map((ex) => (
-                <tr key={ex.id}>
-                  <td>{ex.name}</td>
-                  <td>{ex.category}</td>
-                  <td>{ex.examSubjects.length}</td>
-                  <td><span className={`badge ${ex.isPublished ? 'bg-success' : 'text-bg-secondary'}`}>{ex.isPublished ? 'Published' : 'Draft'}</span></td>
-                  <td>
-                    {!ex.isPublished && (
-                      <button type="button" className="btn btn-sm btn-outline-primary py-0" onClick={() => publishExam.mutate(ex.id)}>
-                        Publish Results
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr><th>Exam</th><th>Category</th><th>Subjects</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                {exams.map((ex) => (
+                  <tr key={ex.id}>
+                    <td>{ex.name}</td>
+                    <td>{ex.category}</td>
+                    <td>{ex.examSubjects.length}</td>
+                    <td><span className={`badge ${ex.isPublished ? 'bg-success' : 'text-bg-secondary'}`}>{ex.isPublished ? 'Published' : 'Draft'}</span></td>
+                    <td>
+                      {!ex.isPublished && (
+                        <button type="button" className="btn btn-sm btn-outline-primary py-0" onClick={() => publishExam.mutate(ex.id)}>
+                          Publish Results
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

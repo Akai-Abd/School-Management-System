@@ -162,22 +162,24 @@ export function StaffPage() {
         {items.length === 0 ? (
           <EmptyState title="No Staff Members" description="Register employees or teachers above." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr><th>Code</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th></tr>
-            </thead>
-            <tbody>
-              {items.map((s) => (
-                <tr key={s.id}>
-                  <td><code>{s.employeeCode}</code></td>
-                  <td>{s.fullName}</td>
-                  <td>{s.email ?? '—'}</td>
-                  <td>{s.isTeacher ? 'Teacher' : 'Staff'}</td>
-                  <td><span className="badge text-bg-secondary">{s.status}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr><th>Code</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                {items.map((s) => (
+                  <tr key={s.id}>
+                    <td><code>{s.employeeCode}</code></td>
+                    <td>{s.fullName}</td>
+                    <td>{s.email ?? '—'}</td>
+                    <td>{s.isTeacher ? 'Teacher' : 'Staff'}</td>
+                    <td><span className={`badge ${s.status === 'active' ? 'text-bg-success' : 'text-bg-secondary'}`}>{s.status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -281,23 +283,25 @@ export function StaffPage() {
                       </form>
                     )}
                   </div>
-                  <table className="table table-sm mb-0">
-                    <thead><tr><th>Staff</th><th>Present/Absent</th><th>Net Pay</th><th>Payslip</th></tr></thead>
-                    <tbody>
-                      {run.payslips.map((slip) => (
-                        <tr key={slip.id}>
-                          <td>{slip.staff.employeeCode} - {slip.staff.fullName}</td>
-                          <td>{slip.presentDays} / {slip.absentDays}</td>
-                          <td>{slip.netPay}</td>
-                          <td>
-                            <a href={`/api/v1/payroll/payslips/${slip.id}.pdf`} target="_blank" rel="noreferrer">
-                              PDF
-                            </a>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <div className="table-responsive">
+                    <table className="table table-sm mb-0">
+                      <thead><tr><th>Staff</th><th>Present/Absent</th><th>Net Pay</th><th>Payslip</th></tr></thead>
+                      <tbody>
+                        {run.payslips.map((slip) => (
+                          <tr key={slip.id}>
+                            <td>{slip.staff.employeeCode} - {slip.staff.fullName}</td>
+                            <td>{slip.presentDays} / {slip.absentDays}</td>
+                            <td>{slip.netPay}</td>
+                            <td>
+                              <a href={`/api/v1/payroll/payslips/${slip.id}.pdf`} target="_blank" rel="noreferrer">
+                                PDF
+                              </a>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               );
             })}

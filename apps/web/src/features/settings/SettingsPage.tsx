@@ -413,24 +413,26 @@ export function SettingsPage() {
 
       {tab === 'sequences' && (
         <div className="card border-0 shadow-sm p-4">
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr>
-                <th>Document Type</th>
-                <th>Prefix</th>
-                <th>Next Number</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sequences.map((seq) => (
-                <tr key={seq.id}>
-                  <td className="text-capitalize">{seq.docType}</td>
-                  <td><code>{seq.prefix}</code></td>
-                  <td>{seq.nextNumber}</td>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr>
+                  <th>Document Type</th>
+                  <th>Prefix</th>
+                  <th>Next Number</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {sequences.map((seq) => (
+                  <tr key={seq.id}>
+                    <td className="text-capitalize">{seq.docType}</td>
+                    <td><code>{seq.prefix}</code></td>
+                    <td>{seq.nextNumber}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -439,26 +441,28 @@ export function SettingsPage() {
           {rolesQuery.isLoading ? (
             <LoadingState label="Loading roles..." />
           ) : (
-            <table className="table table-sm mb-0">
-              <thead>
-                <tr>
-                  <th>Role</th>
-                  <th>Key</th>
-                  <th>Type</th>
-                  <th>Permissions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(rolesQuery.data?.items ?? []).map((r) => (
-                  <tr key={r.id}>
-                    <td>{r.name}</td>
-                    <td><code>{r.key}</code></td>
-                    <td>{r.isSystem ? 'System' : 'Custom'}</td>
-                    <td>{r.permissionCodes.length}</td>
+            <div className="table-responsive">
+              <table className="table table-sm mb-0">
+                <thead>
+                  <tr>
+                    <th>Role</th>
+                    <th>Key</th>
+                    <th>Type</th>
+                    <th>Permissions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {(rolesQuery.data?.items ?? []).map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.name}</td>
+                      <td><code>{r.key}</code></td>
+                      <td><span className={`badge ${r.isSystem ? 'text-bg-primary' : 'text-bg-secondary'}`}>{r.isSystem ? 'System' : 'Custom'}</span></td>
+                      <td>{r.permissionCodes.length}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
@@ -508,26 +512,28 @@ export function SettingsPage() {
           ) : !usersQuery.data?.items.length ? (
             <EmptyState title="No Users" description="No active school members found." />
           ) : (
-            <table className="table table-sm mb-0">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Roles</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {usersQuery.data.items.map((u) => (
-                  <tr key={u.membershipId}>
-                    <td>{u.user.fullName}</td>
-                    <td>{u.user.email}</td>
-                    <td>{u.roles.map((r) => r.name).join(', ') || '—'}</td>
-                    <td>{u.status}</td>
+            <div className="table-responsive">
+              <table className="table table-sm mb-0">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Roles</th>
+                    <th>Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {usersQuery.data.items.map((u) => (
+                    <tr key={u.membershipId}>
+                      <td>{u.user.fullName}</td>
+                      <td>{u.user.email}</td>
+                      <td>{u.roles.map((r) => r.name).join(', ') || '—'}</td>
+                      <td><span className={`badge ${u.status === 'active' ? 'text-bg-success' : 'text-bg-secondary'}`}>{u.status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
@@ -539,26 +545,28 @@ export function SettingsPage() {
           ) : !auditQuery.data?.items.length ? (
             <EmptyState title="No Audit Entries" description="Sensitive actions will appear here." />
           ) : (
-            <table className="table table-sm mb-0">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Action</th>
-                  <th>Entity</th>
-                  <th>Actor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {auditQuery.data.items.map((log) => (
-                  <tr key={log.id}>
-                    <td className="small text-muted">{new Date(log.createdAt).toLocaleString()}</td>
-                    <td><code>{log.action}</code></td>
-                    <td>{log.entityType}</td>
-                    <td>{log.actor?.email ?? 'System'}</td>
+            <div className="table-responsive">
+              <table className="table table-sm mb-0">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Action</th>
+                    <th>Entity</th>
+                    <th>Actor</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {auditQuery.data.items.map((log) => (
+                    <tr key={log.id}>
+                      <td className="small text-muted">{new Date(log.createdAt).toLocaleString()}</td>
+                      <td><code>{log.action}</code></td>
+                      <td>{log.entityType}</td>
+                      <td>{log.actor?.email ?? 'System'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
@@ -682,8 +690,8 @@ export function SettingsPage() {
                       <input
                         type="tel"
                         className="form-control form-control-sm"
-                        style={{ width: 170 }}
-                        placeholder="Your WhatsApp # (opt.)"
+                        style={{ width: 200 }}
+                        placeholder="WhatsApp # (optional)"
                         value={contactPhone}
                         onChange={(e) => setContactPhone(e.target.value)}
                       />
@@ -703,7 +711,7 @@ export function SettingsPage() {
                   </div>
 
                   {billingQuery.data.whatsappConfig.paymentInstructions && (
-                    <div className="alert alert-light border py-2 small mb-3">
+                    <div className="alert alert-info py-2 small mb-3">
                       <strong>Payment Instructions:</strong> {billingQuery.data.whatsappConfig.paymentInstructions}
                     </div>
                   )}
@@ -794,30 +802,32 @@ export function SettingsPage() {
               {billingQuery.data.requests.length > 0 && (
                 <div className="card border-0 shadow-sm p-4">
                   <h2 className="h6 mb-3">Recent WhatsApp Subscription Requests</h2>
-                  <table className="table table-sm mb-0">
-                    <thead>
-                      <tr>
-                        <th>Ref</th>
-                        <th>Plan</th>
-                        <th>Duration</th>
-                        <th>Amount</th>
-                        <th>Status</th>
-                        <th>Requested</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {billingQuery.data.requests.map((r) => (
-                        <tr key={r.id}>
-                          <td><code>{r.requestCode}</code></td>
-                          <td>{r.planCode}</td>
-                          <td>{r.durationDays} days</td>
-                          <td>₹{r.amountInr}</td>
-                          <td><span className="badge text-bg-secondary">{r.status}</span></td>
-                          <td className="small text-muted">{new Date(r.createdAt).toLocaleDateString()}</td>
+                  <div className="table-responsive">
+                    <table className="table table-sm mb-0">
+                      <thead>
+                        <tr>
+                          <th>Ref</th>
+                          <th>Plan</th>
+                          <th>Duration</th>
+                          <th>Amount</th>
+                          <th>Status</th>
+                          <th>Requested</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {billingQuery.data.requests.map((r) => (
+                          <tr key={r.id}>
+                            <td><code>{r.requestCode}</code></td>
+                            <td>{r.planCode}</td>
+                            <td>{r.durationDays} days</td>
+                            <td>₹{r.amountInr}</td>
+                            <td><span className="badge text-bg-secondary">{r.status}</span></td>
+                            <td className="small text-muted">{new Date(r.createdAt).toLocaleDateString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
             </>

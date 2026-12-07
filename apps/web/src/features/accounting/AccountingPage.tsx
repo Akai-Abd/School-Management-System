@@ -68,9 +68,24 @@ export function AccountingPage() {
 
       {st && (
         <div className="row g-3">
-          <div className="col-md-4"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Net Income (P&L)</div><div className="h5 mb-0">{st.incomeStatement.netIncome}</div></div></div>
-          <div className="col-md-4"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Total Assets</div><div className="h5 mb-0">{st.balanceSheet.totalAssets}</div></div></div>
-          <div className="col-md-4"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Liabilities + Equity</div><div className="h5 mb-0">{st.balanceSheet.totalLiabilities + st.balanceSheet.totalEquityWithNetIncome}</div></div></div>
+          <div className="col-md-4">
+            <div className="stat-card">
+              <span className="stat-icon i-green"><i className="bi bi-graph-up-arrow" aria-hidden="true" /></span>
+              <div><div className="stat-label">Net Income (P&amp;L)</div><div className="stat-value text-success">{st.incomeStatement.netIncome}</div></div>
+            </div>
+          </div>
+          <div className="col-md-4">
+            <div className="stat-card">
+              <span className="stat-icon i-blue"><i className="bi bi-bank" aria-hidden="true" /></span>
+              <div><div className="stat-label">Total Assets</div><div className="stat-value">{st.balanceSheet.totalAssets}</div></div>
+            </div>
+          </div>
+          <div className="col-md-4">
+            <div className="stat-card">
+              <span className="stat-icon i-primary"><i className="bi bi-journal-richtext" aria-hidden="true" /></span>
+              <div><div className="stat-label">Liabilities + Equity</div><div className="stat-value">{st.balanceSheet.totalLiabilities + st.balanceSheet.totalEquityWithNetIncome}</div></div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -79,20 +94,22 @@ export function AccountingPage() {
         {!(st?.trialBalance.length) ? (
           <EmptyState title="No Accounts" description="Click 'Seed Default Accounts' to initialize the chart of accounts." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead><tr><th>Code</th><th>Account</th><th>Type</th><th>Debit</th><th>Credit</th></tr></thead>
-            <tbody>
-              {st.trialBalance.map((a) => (
-                <tr key={a.id}>
-                  <td><code>{a.code}</code></td>
-                  <td>{a.name}</td>
-                  <td className="text-capitalize">{a.type}</td>
-                  <td>{a.debit}</td>
-                  <td>{a.credit}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead><tr><th>Code</th><th>Account</th><th>Type</th><th>Debit</th><th>Credit</th></tr></thead>
+              <tbody>
+                {st.trialBalance.map((a) => (
+                  <tr key={a.id}>
+                    <td><code>{a.code}</code></td>
+                    <td>{a.name}</td>
+                    <td className="text-capitalize">{a.type}</td>
+                    <td>{a.debit}</td>
+                    <td>{a.credit}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -101,26 +118,28 @@ export function AccountingPage() {
         {!(journalsQuery.data?.items.length) ? (
           <EmptyState title="No Journal Entries" description="Sync fee events or post manual journals." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead><tr><th>Journal #</th><th>Date</th><th>Description</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody>
-              {journalsQuery.data.items.map((j) => (
-                <tr key={j.id}>
-                  <td><code>{j.journalNumber}</code></td>
-                  <td>{j.entryDate.slice(0, 10)}</td>
-                  <td>{j.description}</td>
-                  <td><span className="badge text-bg-secondary">{j.status}</span></td>
-                  <td>
-                    {j.status === 'posted' && (
-                      <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => reverseJournal.mutate(j.id)}>
-                        Reverse
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead><tr><th>Journal #</th><th>Date</th><th>Description</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                {journalsQuery.data.items.map((j) => (
+                  <tr key={j.id}>
+                    <td><code>{j.journalNumber}</code></td>
+                    <td>{j.entryDate.slice(0, 10)}</td>
+                    <td>{j.description}</td>
+                    <td><span className={`badge ${j.status === 'posted' ? 'text-bg-success' : 'text-bg-secondary'}`}>{j.status}</span></td>
+                    <td>
+                      {j.status === 'posted' && (
+                        <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => reverseJournal.mutate(j.id)}>
+                          Reverse
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

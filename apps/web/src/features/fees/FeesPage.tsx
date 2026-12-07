@@ -206,10 +206,30 @@ export function FeesPage() {
 
       {summary && (
         <div className="row g-3">
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Invoiced</div><div className="h5 mb-0">{summary.totalInvoiced}</div></div></div>
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Collected</div><div className="h5 mb-0 text-success">{summary.totalCollected}</div></div></div>
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Outstanding</div><div className="h5 mb-0 text-danger">{summary.totalOutstanding}</div></div></div>
-          <div className="col-md-3"><div className="card border-0 shadow-sm p-3"><div className="small text-muted">Refunded</div><div className="h5 mb-0">{summary.totalRefunded}</div></div></div>
+          <div className="col-sm-6 col-md-3">
+            <div className="stat-card">
+              <span className="stat-icon i-primary"><i className="bi bi-receipt" aria-hidden="true" /></span>
+              <div><div className="stat-label">Invoiced</div><div className="stat-value">{summary.totalInvoiced}</div></div>
+            </div>
+          </div>
+          <div className="col-sm-6 col-md-3">
+            <div className="stat-card">
+              <span className="stat-icon i-green"><i className="bi bi-check2-circle" aria-hidden="true" /></span>
+              <div><div className="stat-label">Collected</div><div className="stat-value text-success">{summary.totalCollected}</div></div>
+            </div>
+          </div>
+          <div className="col-sm-6 col-md-3">
+            <div className="stat-card">
+              <span className="stat-icon i-rose"><i className="bi bi-exclamation-circle" aria-hidden="true" /></span>
+              <div><div className="stat-label">Outstanding</div><div className="stat-value text-danger">{summary.totalOutstanding}</div></div>
+            </div>
+          </div>
+          <div className="col-sm-6 col-md-3">
+            <div className="stat-card">
+              <span className="stat-icon i-blue"><i className="bi bi-arrow-counterclockwise" aria-hidden="true" /></span>
+              <div><div className="stat-label">Refunded</div><div className="stat-value">{summary.totalRefunded}</div></div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -421,22 +441,38 @@ export function FeesPage() {
         {!invoices.length ? (
           <EmptyState title="No Invoices" description="Generate an invoice above." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr><th>Invoice #</th><th>Due Date</th><th>Total</th><th>Paid</th><th>Status</th></tr>
-            </thead>
-            <tbody>
-              {invoices.map((inv) => (
-                <tr key={inv.id}>
-                  <td><code>{inv.invoiceNumber}</code></td>
-                  <td>{inv.dueDate.slice(0, 10)}</td>
-                  <td>{inv.totalAmount}</td>
-                  <td>{inv.paidAmount}</td>
-                  <td><span className="badge text-bg-secondary">{inv.status}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr><th>Invoice #</th><th>Due Date</th><th>Total</th><th>Paid</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                {invoices.map((inv) => (
+                  <tr key={inv.id}>
+                    <td><code>{inv.invoiceNumber}</code></td>
+                    <td>{inv.dueDate.slice(0, 10)}</td>
+                    <td>{inv.totalAmount}</td>
+                    <td>{inv.paidAmount}</td>
+                    <td>
+                      <span
+                        className={`badge ${
+                          inv.status === 'paid'
+                            ? 'text-bg-success'
+                            : inv.status === 'overdue'
+                              ? 'text-bg-danger'
+                              : inv.status === 'partial'
+                                ? 'text-bg-info'
+                                : 'text-bg-secondary'
+                        }`}
+                      >
+                        {inv.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -445,56 +481,64 @@ export function FeesPage() {
         {!(paymentsQuery.data?.items.length) ? (
           <EmptyState title="No Payments" description="Collected payments and receipts appear here." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr><th>Receipt #</th><th>Date</th><th>Amount</th><th>Mode</th><th>Status</th><th>Actions</th></tr>
-            </thead>
-            <tbody>
-              {paymentsQuery.data.items.map((p) => (
-                <tr key={p.id}>
-                  <td><code>{p.receiptNumber}</code></td>
-                  <td>{p.paymentDate.slice(0, 10)}</td>
-                  <td>{p.amount}</td>
-                  <td className="text-uppercase">{p.mode}</td>
-                  <td><span className="badge text-bg-secondary">{p.instrumentStatus}</span></td>
-                  <td className="d-flex gap-2">
-                    <a className="btn btn-sm btn-outline-primary py-0" href={`/api/v1/fees/payments/${p.id}/receipt.pdf`}>PDF</a>
-                    {p.mode === 'cheque' && p.instrumentStatus !== 'bounced' && (
-                      <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => bouncePayment.mutate(p.id)}>
-                        Mark Bounced
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr><th>Receipt #</th><th>Date</th><th>Amount</th><th>Mode</th><th>Status</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {paymentsQuery.data.items.map((p) => (
+                  <tr key={p.id}>
+                    <td><code>{p.receiptNumber}</code></td>
+                    <td>{p.paymentDate.slice(0, 10)}</td>
+                    <td>{p.amount}</td>
+                    <td className="text-uppercase">{p.mode}</td>
+                    <td>
+                      <span className={`badge ${p.instrumentStatus === 'bounced' ? 'text-bg-danger' : 'text-bg-success'}`}>
+                        {p.instrumentStatus}
+                      </span>
+                    </td>
+                    <td className="d-flex gap-2">
+                      <a className="btn btn-sm btn-outline-primary py-0" href={`/api/v1/fees/payments/${p.id}/receipt.pdf`}>PDF</a>
+                      {p.mode === 'cheque' && p.instrumentStatus !== 'bounced' && (
+                        <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => bouncePayment.mutate(p.id)}>
+                          Mark Bounced
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
       {(refundsQuery.data?.items.length ?? 0) > 0 && (
         <div className="card border-0 shadow-sm p-3">
           <h2 className="h5 mb-3">Refund Requests (Maker-Checker)</h2>
-          <table className="table table-sm mb-0">
-            <thead><tr><th>Amount</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody>
-              {refundsQuery.data!.items.map((r) => (
-                <tr key={r.id}>
-                  <td>{r.amount}</td>
-                  <td>{r.reason}</td>
-                  <td>{r.status}</td>
-                  <td>
-                    {r.status === 'pending' && (
-                      <div className="d-flex gap-1">
-                        <button type="button" className="btn btn-sm btn-outline-success py-0" onClick={() => decideRefund.mutate({ id: r.id, decision: 'approved' })}>Approve</button>
-                        <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => decideRefund.mutate({ id: r.id, decision: 'rejected' })}>Reject</button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead><tr><th>Amount</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                {refundsQuery.data!.items.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.amount}</td>
+                    <td>{r.reason}</td>
+                    <td><span className="badge text-bg-secondary">{r.status}</span></td>
+                    <td>
+                      {r.status === 'pending' && (
+                        <div className="d-flex gap-1">
+                          <button type="button" className="btn btn-sm btn-outline-success py-0" onClick={() => decideRefund.mutate({ id: r.id, decision: 'approved' })}>Approve</button>
+                          <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => decideRefund.mutate({ id: r.id, decision: 'rejected' })}>Reject</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

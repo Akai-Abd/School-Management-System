@@ -226,57 +226,61 @@ export function LibraryPage() {
         {filteredBooks.length === 0 ? (
           <EmptyState title="No Books" description="Add books to the library catalogue above." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead><tr><th>Title</th><th>Author</th><th>ISBN</th><th>Copies</th></tr></thead>
-            <tbody>
-              {filteredBooks.map((b) => (
-                <tr key={b.id}>
-                  <td>{b.title}</td>
-                  <td>{b.author}</td>
-                  <td className="small">{b.isbn ?? '—'}</td>
-                  <td className="small">{b.copies.map((c) => `${c.accessionNumber} (${c.status})`).join(', ')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead><tr><th>Title</th><th>Author</th><th>ISBN</th><th>Copies</th></tr></thead>
+              <tbody>
+                {filteredBooks.map((b) => (
+                  <tr key={b.id}>
+                    <td>{b.title}</td>
+                    <td>{b.author}</td>
+                    <td className="small">{b.isbn ?? '—'}</td>
+                    <td className="small">{b.copies.map((c) => `${c.accessionNumber} (${c.status})`).join(', ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
       {(issuesQuery.data?.items.length ?? 0) > 0 && (
         <div className="card border-0 shadow-sm p-3">
           <h2 className="h5 mb-3">Circulation / Issues</h2>
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr>
-                <th>Book</th>
-                <th>Copy</th>
-                <th>Borrower</th>
-                <th>Due Date</th>
-                <th>Status</th>
-                {canUpdate && <th>Action</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {issuesQuery.data!.items.map((iss) => (
-                <tr key={iss.id}>
-                  <td>{iss.copy.book.title}</td>
-                  <td><code>{iss.copy.accessionNumber}</code></td>
-                  <td className="small">{iss.borrowerName ?? '—'}</td>
-                  <td>{iss.dueDate.slice(0, 10)}</td>
-                  <td>{iss.returnedAt ? `Returned (Fine: ₹${iss.fineAmount})` : 'Issued'}</td>
-                  {canUpdate && (
-                    <td>
-                      {!iss.returnedAt && (
-                        <button type="button" className="btn btn-sm btn-outline-primary py-0" onClick={() => returnCopy.mutate(iss.id)}>
-                          Return
-                        </button>
-                      )}
-                    </td>
-                  )}
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr>
+                  <th>Book</th>
+                  <th>Copy</th>
+                  <th>Borrower</th>
+                  <th>Due Date</th>
+                  <th>Status</th>
+                  {canUpdate && <th>Action</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {issuesQuery.data!.items.map((iss) => (
+                  <tr key={iss.id}>
+                    <td>{iss.copy.book.title}</td>
+                    <td><code>{iss.copy.accessionNumber}</code></td>
+                    <td className="small">{iss.borrowerName ?? '—'}</td>
+                    <td>{iss.dueDate.slice(0, 10)}</td>
+                    <td>{iss.returnedAt ? `Returned (Fine: ₹${iss.fineAmount})` : 'Issued'}</td>
+                    {canUpdate && (
+                      <td>
+                        {!iss.returnedAt && (
+                          <button type="button" className="btn btn-sm btn-outline-primary py-0" onClick={() => returnCopy.mutate(iss.id)}>
+                            Return
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

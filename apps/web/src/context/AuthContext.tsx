@@ -9,7 +9,7 @@ interface AuthContextValue {
   isLoading: boolean;
   login: (input: LoginInput) => Promise<AuthMeResponse>;
   quickSignin: (role: DemoQuickSigninRole) => Promise<AuthMeResponse>;
-  logout: () => Promise<void>;
+  logout: (onAfterRequest?: () => void) => Promise<void>;
   switchSchool: (schoolId: string | null) => Promise<void>;
   hasPermission: (code: string) => boolean;
   isModuleEnabled: (moduleKey: string) => boolean;
@@ -62,12 +62,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return acceptSession(me);
   }
 
-  async function logout() {
+  async function logout(onAfterRequest?: () => void) {
     try {
       await apiFetch<void>('/api/v1/auth/logout', { method: 'POST' });
     } catch {
       // Clear local auth state even if the server session already expired or was revoked.
     } finally {
+      onAfterRequest?.();
+      // Yield a tick so React Router commits the /login transition before ProtectedShell sees session=null.
+      await new Promise((resolve) => setTimeout(resolve, 0));
       setCsrfToken(null);
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'auth' });
       queryClient.setQueryData(['auth', 'me'], null);

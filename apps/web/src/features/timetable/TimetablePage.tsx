@@ -140,21 +140,23 @@ export function TimetablePage() {
         {!(entriesQuery.data?.items.length) ? (
           <EmptyState title="No Timetable Entries" description={`Configured periods: ${periods.length}. Assign lessons above.`} />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr><th>Day</th><th>Period</th><th>Time</th><th>Room</th></tr>
-            </thead>
-            <tbody>
-              {entriesQuery.data.items.map((row) => (
-                <tr key={row.id}>
-                  <td>Day {row.dayOfWeek}</td>
-                  <td>{row.period.name}</td>
-                  <td>{row.period.startTime}–{row.period.endTime}</td>
-                  <td>{row.classroom?.name ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr><th>Day</th><th>Period</th><th>Time</th><th>Room</th></tr>
+              </thead>
+              <tbody>
+                {entriesQuery.data.items.map((row) => (
+                  <tr key={row.id}>
+                    <td>Day {row.dayOfWeek}</td>
+                    <td>{row.period.name}</td>
+                    <td>{row.period.startTime}–{row.period.endTime}</td>
+                    <td>{row.classroom?.name ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

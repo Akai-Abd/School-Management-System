@@ -153,41 +153,43 @@ export function AttendancePage() {
         {students.length === 0 ? (
           <EmptyState title="No Students" description="Enroll students in a section to record attendance." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr><th>Admission #</th><th>Student</th><th>Attendance %</th><th>Quick Action</th></tr>
-            </thead>
-            <tbody>
-              {students.map((s) => {
-                const stat = summaryMap.get(s.id);
-                return (
-                  <tr key={s.id}>
-                    <td><code>{s.admissionNumber}</code></td>
-                    <td>{s.firstName} {s.lastName}</td>
-                    <td>{stat ? `${stat.percentage}% (${stat.presentDays}/${stat.totalDays})` : '—'}</td>
-                    <td className="d-flex gap-1">
-                      <button
-                        type="button"
-                        className="btn btn-xs btn-outline-success btn-sm py-0"
-                        disabled={!yearId || !sectionId}
-                        onClick={() => markBulk.mutate([{ studentId: s.id, status: 'present' }])}
-                      >
-                        Present
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-xs btn-outline-danger btn-sm py-0"
-                        disabled={!yearId || !sectionId}
-                        onClick={() => markBulk.mutate([{ studentId: s.id, status: 'absent' }])}
-                      >
-                        Absent
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr><th>Admission #</th><th>Student</th><th>Attendance %</th><th>Quick Action</th></tr>
+              </thead>
+              <tbody>
+                {students.map((s) => {
+                  const stat = summaryMap.get(s.id);
+                  return (
+                    <tr key={s.id}>
+                      <td><code>{s.admissionNumber}</code></td>
+                      <td>{s.firstName} {s.lastName}</td>
+                      <td>{stat ? `${stat.percentage}% (${stat.presentDays}/${stat.totalDays})` : '—'}</td>
+                      <td className="d-flex gap-1">
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-outline-success btn-sm py-0"
+                          disabled={!yearId || !sectionId}
+                          onClick={() => markBulk.mutate([{ studentId: s.id, status: 'present' }])}
+                        >
+                          Present
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-outline-danger btn-sm py-0"
+                          disabled={!yearId || !sectionId}
+                          onClick={() => markBulk.mutate([{ studentId: s.id, status: 'absent' }])}
+                        >
+                          Absent
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -208,39 +210,41 @@ export function AttendancePage() {
         {!(staffQuery.data?.items.length) ? (
           <EmptyState title="No Staff" description="Register staff records to mark staff attendance." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr><th>Code</th><th>Staff Member</th><th>Status ({date})</th><th>Quick Action</th></tr>
-            </thead>
-            <tbody>
-              {(staffQuery.data?.items ?? []).map((st) => {
-                const status = (staffAttendanceQuery.data?.items ?? []).find((a) => a.staffId === st.id)?.status;
-                return (
-                  <tr key={st.id}>
-                    <td><code>{st.employeeCode}</code></td>
-                    <td>{st.fullName}</td>
-                    <td><span className="badge text-bg-secondary">{status ?? 'unmarked'}</span></td>
-                    <td className="d-flex gap-1">
-                      <button
-                        type="button"
-                        className="btn btn-outline-success btn-sm py-0"
-                        onClick={() => markStaffBulk.mutate([{ staffId: st.id, status: 'present' }])}
-                      >
-                        Present
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline-danger btn-sm py-0"
-                        onClick={() => markStaffBulk.mutate([{ staffId: st.id, status: 'absent' }])}
-                      >
-                        Absent
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr><th>Code</th><th>Staff Member</th><th>Status ({date})</th><th>Quick Action</th></tr>
+              </thead>
+              <tbody>
+                {(staffQuery.data?.items ?? []).map((st) => {
+                  const status = (staffAttendanceQuery.data?.items ?? []).find((a) => a.staffId === st.id)?.status;
+                  return (
+                    <tr key={st.id}>
+                      <td><code>{st.employeeCode}</code></td>
+                      <td>{st.fullName}</td>
+                      <td><span className={`badge ${status === 'present' ? 'text-bg-success' : status === 'absent' ? 'text-bg-danger' : 'text-bg-secondary'}`}>{status ?? 'unmarked'}</span></td>
+                      <td className="d-flex gap-1">
+                        <button
+                          type="button"
+                          className="btn btn-outline-success btn-sm py-0"
+                          onClick={() => markStaffBulk.mutate([{ staffId: st.id, status: 'present' }])}
+                        >
+                          Present
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline-danger btn-sm py-0"
+                          onClick={() => markStaffBulk.mutate([{ staffId: st.id, status: 'absent' }])}
+                        >
+                          Absent
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -249,29 +253,35 @@ export function AttendancePage() {
         {!(leavesQuery.data?.items.length) ? (
           <EmptyState title="No Leave Requests" description="Submitted leave requests appear here." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr><th>Type</th><th>Dates</th><th>Reason</th><th>Status</th><th>Action</th></tr>
-            </thead>
-            <tbody>
-              {leavesQuery.data.items.map((l) => (
-                <tr key={l.id}>
-                  <td className="text-capitalize">{l.applicantType}</td>
-                  <td>{l.startDate.slice(0, 10)} → {l.endDate.slice(0, 10)}</td>
-                  <td>{l.reason}</td>
-                  <td><span className="badge text-bg-secondary">{l.status}</span></td>
-                  <td>
-                    {l.status === 'pending' && (
-                      <div className="d-flex gap-1">
-                        <button type="button" className="btn btn-sm btn-outline-success py-0" onClick={() => reviewLeave.mutate({ id: l.id, decision: 'approved' })}>Approve</button>
-                        <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => reviewLeave.mutate({ id: l.id, decision: 'rejected' })}>Reject</button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr><th>Type</th><th>Dates</th><th>Reason</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                {leavesQuery.data.items.map((l) => (
+                  <tr key={l.id}>
+                    <td className="text-capitalize">{l.applicantType}</td>
+                    <td>{l.startDate.slice(0, 10)} → {l.endDate.slice(0, 10)}</td>
+                    <td>{l.reason}</td>
+                    <td>
+                      <span className={`badge ${l.status === 'approved' ? 'text-bg-success' : l.status === 'rejected' ? 'text-bg-danger' : 'text-bg-warning'}`}>
+                        {l.status}
+                      </span>
+                    </td>
+                    <td>
+                      {l.status === 'pending' && (
+                        <div className="d-flex gap-1">
+                          <button type="button" className="btn btn-sm btn-outline-success py-0" onClick={() => reviewLeave.mutate({ id: l.id, decision: 'approved' })}>Approve</button>
+                          <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => reviewLeave.mutate({ id: l.id, decision: 'rejected' })}>Reject</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

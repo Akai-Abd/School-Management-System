@@ -188,22 +188,24 @@ export function StudentsPage() {
         {items.length === 0 ? (
           <EmptyState title="No Students" description="Admit a student above to create the first record." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead>
-              <tr><th>Admission #</th><th>Name</th><th>Class / Section</th><th>Guardian</th><th>Status</th></tr>
-            </thead>
-            <tbody>
-              {items.map((st) => (
-                <tr key={st.id}>
-                  <td><code>{st.admissionNumber}</code></td>
-                  <td>{st.firstName} {st.lastName}</td>
-                  <td>{st.enrollments[0] ? `${st.enrollments[0].schoolClass.name} - ${st.enrollments[0].section.name}` : '—'}</td>
-                  <td>{st.guardians[0]?.guardian.fullName ?? '—'}</td>
-                  <td><span className="badge text-bg-secondary">{st.status}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead>
+                <tr><th>Admission #</th><th>Name</th><th>Class / Section</th><th>Guardian</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                {items.map((st) => (
+                  <tr key={st.id}>
+                    <td><code>{st.admissionNumber}</code></td>
+                    <td>{st.firstName} {st.lastName}</td>
+                    <td>{st.enrollments[0] ? `${st.enrollments[0].schoolClass.name} - ${st.enrollments[0].section.name}` : '—'}</td>
+                    <td>{st.guardians[0]?.guardian.fullName ?? '—'}</td>
+                    <td><span className={`badge ${st.status === 'active' ? 'text-bg-success' : 'text-bg-secondary'}`}>{st.status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

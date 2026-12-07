@@ -55,19 +55,21 @@ export function OnlineExamsPage() {
         {!(examsQuery.data?.items.length) ? (
           <EmptyState title="No Online Exams Scheduled" description="Add questions to a bank and schedule via /api/v1/online-exams." />
         ) : (
-          <table className="table table-sm mb-0">
-            <thead><tr><th>Title</th><th>Duration</th><th>Window</th><th>Attempts</th></tr></thead>
-            <tbody>
-              {examsQuery.data.items.map((ex) => (
-                <tr key={ex.id}>
-                  <td>{ex.title}</td>
-                  <td>{ex.durationMinutes} min</td>
-                  <td className="small">{ex.startsAt.slice(0, 16)} → {ex.endsAt.slice(0, 16)}</td>
-                  <td>{ex.attempts.length}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-responsive">
+            <table className="table table-sm mb-0">
+              <thead><tr><th>Title</th><th>Duration</th><th>Window</th><th>Attempts</th></tr></thead>
+              <tbody>
+                {examsQuery.data.items.map((ex) => (
+                  <tr key={ex.id}>
+                    <td>{ex.title}</td>
+                    <td>{ex.durationMinutes} min</td>
+                    <td className="small">{ex.startsAt.slice(0, 16)} → {ex.endsAt.slice(0, 16)}</td>
+                    <td>{ex.attempts.length}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

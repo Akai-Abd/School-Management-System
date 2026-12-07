@@ -120,7 +120,7 @@ authRouter.post('/logout', requireAuth, requireCsrf, async (req, res, next) => {
   try {
     await revokeSession(req.auth!.sessionId, req.auth!.userId, req.auth!.activeSchoolId, req.requestId);
     res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
-    res.status(204).send();
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

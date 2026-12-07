@@ -133,8 +133,8 @@ export function AppLayout() {
     .join('');
 
   async function handleSignOut() {
-    await logout();
-    navigate('/login', { replace: true });
+    // Wait for logout POST, then leave ProtectedShell("/") before clearing session so LandingRedirect does not fire.
+    await logout(() => navigate('/login', { replace: true }));
   }
 
   return (
@@ -175,14 +175,21 @@ export function AppLayout() {
           </nav>
         </div>
 
-        {activeMembership && (
-          <div className="sidebar-footer">
-            <a href={publicUrl} target="_blank" rel="noreferrer" className="text-decoration-none text-reset">
-              <i className="bi bi-box-arrow-up-right me-1" aria-hidden="true" />
-              Public School Website
+        <div className="sidebar-footer d-flex flex-column gap-2">
+          {activeMembership && (
+            <a href={publicUrl} target="_blank" rel="noreferrer" className="text-decoration-none text-reset d-flex align-items-center justify-content-between">
+              <span>
+                <i className="bi bi-globe2 me-2" aria-hidden="true" />
+                Public School Website
+              </span>
+              <i className="bi bi-box-arrow-up-right" aria-hidden="true" />
             </a>
+          )}
+          <div className="d-flex align-items-center justify-content-between">
+            <span className="text-truncate">{activeMembership?.schoolName ?? (isSaasAdmin ? 'Platform Mode' : 'Standalone')}</span>
+            <span className="badge text-bg-success" style={{ fontSize: '.62rem' }}>Live</span>
           </div>
-        )}
+        </div>
       </aside>
 
       <div className="main-wrap">

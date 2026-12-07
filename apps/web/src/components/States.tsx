@@ -22,9 +22,12 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 
 export function EmptyState({ title, description }: { title: string; description: string }) {
   return (
-    <div className="card border-0 shadow-sm text-center py-5 px-3">
-      <h2 className="h5 mb-2">{title}</h2>
-      <p className="text-muted mb-0">{description}</p>
+    <div className="card text-center py-5 px-3">
+      <div className="empty-state p-0">
+        <i className="bi bi-inbox" aria-hidden="true" />
+        <h2 className="h5 mb-2">{title}</h2>
+        <p className="text-muted mb-0">{description}</p>
+      </div>
     </div>
   );
 }
