@@ -155,17 +155,24 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
       <img src="/public/assets/images/logo.svg?v=2" alt="${schoolName}">
       <span>${schoolName}</span>
     </a>
-    <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#publicNav" aria-controls="publicNav" aria-expanded="false" aria-label="Toggle navigation">
-      <i class="bi bi-list fs-4"></i>
-    </button>
-    <div class="collapse navbar-collapse" id="publicNav">
+    <div class="d-flex align-items-center gap-2 order-xl-3 ms-auto ms-xl-2">
+      <button type="button" id="public-theme-toggle" class="icon-btn public-theme-btn" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false">
+        <i class="bi bi-moon-stars-fill" aria-hidden="true"></i>
+      </button>
+      <a href="${base}/admissions" class="btn btn-outline-primary btn-sm px-3 d-none d-xl-inline-flex">Apply</a>
+      <a href="${escapeHtml(loginUrl)}" class="btn btn-primary btn-sm px-3 d-none d-xl-inline-flex"><i class="bi bi-box-arrow-in-right me-1"></i>Sign In</a>
+      <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#publicNav" aria-controls="publicNav" aria-expanded="false" aria-label="Toggle navigation">
+        <i class="bi bi-list fs-4"></i>
+      </button>
+    </div>
+    <div class="collapse navbar-collapse order-xl-2" id="publicNav">
       <ul class="navbar-nav mx-auto">
         ${NAV_ITEMS.map(
           ([slug, label]) =>
             `<li class="nav-item"><a class="nav-link ${pageSlug === slug ? 'active' : ''}" href="${slug === 'home' ? base : `${base}/${slug}`}">${label}</a></li>`,
         ).join('')}
       </ul>
-      <div class="d-flex gap-2 mt-3 mt-xl-0">
+      <div class="d-flex gap-2 mt-3 d-xl-none">
         <a href="${base}/admissions" class="btn btn-outline-primary btn-sm px-3">Apply</a>
         <a href="${escapeHtml(loginUrl)}" class="btn btn-primary btn-sm px-3"><i class="bi bi-box-arrow-in-right me-1"></i>Sign In</a>
       </div>
@@ -302,7 +309,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   const teacherCardsHtml = (list: typeof displayTeachers) =>
     `<div class="row g-4">${list
       .map(
-        (t) => `<div class="col-6 col-lg-3">
+        (t) => `<div class="col-12 col-sm-6 col-lg-3">
   <div class="feature-card feature-card-hover h-100 text-center">
     <span class="avatar avatar-lg mx-auto mb-3">${escapeHtml(initials(t.fullName))}</span>
     <h6 class="fw-bold mb-1">${escapeHtml(t.fullName)}</h6>
@@ -354,12 +361,12 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   let mainContent = '';
   if (pageSlug === 'home') {
     const customHomeSection = customPage
-      ? `\n<section class="public-section bg-white"><div class="container"><div class="feature-card">${sanitizeRichHtml(customPage.contentHtml)}</div></div></section>`
+      ? `\n<section class="public-section public-section-alt"><div class="container"><div class="feature-card">${sanitizeRichHtml(customPage.contentHtml)}</div></div></section>`
       : '';
     mainContent = `
 <section class="hero">
   <div class="container position-relative">
-    <div class="row align-items-center g-5">
+    <div class="row align-items-center g-4 g-lg-5">
       <div class="col-lg-7">
         <div class="section-eyebrow text-white-50 mb-2">Welcome to ${schoolName}</div>
         <h1>Learning Today, Leading Tomorrow</h1>
@@ -382,7 +389,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
 
 <section class="public-section">
   <div class="container">
-    <div class="row align-items-center g-5">
+    <div class="row align-items-center g-4 g-lg-5">
       <div class="col-lg-6">
         <div class="section-eyebrow">About Our School</div>
         <h2 class="section-heading">A campus built for curiosity and character</h2>
@@ -396,7 +403,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   </div>
 </section>
 
-<section class="public-section bg-white">
+<section class="public-section public-section-alt">
   <div class="container">
     <div class="text-center mb-5">
       <div class="section-eyebrow">Why ${schoolName}</div>
@@ -421,9 +428,9 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   </div>
 </section>
 
-<section class="public-section bg-white">
+<section class="public-section public-section-alt">
   <div class="container">
-    <div class="row g-5">
+    <div class="row g-4 g-lg-5">
       <div class="col-lg-6">
         <div class="d-flex justify-content-between align-items-end mb-3"><h2 class="section-heading mb-0">Latest news</h2><a href="${base}/news" class="small">All news</a></div>
         ${newsHtml}
@@ -443,7 +450,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   </div>
 </section>
 
-<section class="py-5" style="background:linear-gradient(120deg,#1e1b4b,#4338ca)">
+<section class="py-5 public-cta-banner">
   <div class="container text-center text-white py-3">
     <h2 class="fw-bold mb-2">Ready to join our community?</h2>
     <p class="text-white-50 mb-4">Admissions are open for the current academic session.</p>
@@ -580,7 +587,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
       );
 
       subBody = `${alertHtml}
-<div class="row g-5 align-items-start">
+<div class="row g-4 g-lg-5 align-items-start">
   <div class="col-lg-5 sticky-lg-top" style="top:96px">
     <div class="section-eyebrow">Admissions</div>
     <h2 class="section-heading">Join ${schoolName}</h2>
@@ -631,7 +638,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
       const phoneHtml = phoneHref ? `<a href="tel:${phoneHref}" class="text-muted text-decoration-none">${phone}</a>` : phone;
       const emailHtml = emailHref ? `<a href="mailto:${emailHref}" class="text-muted text-decoration-none">${email}</a>` : email;
       subBody = `${alertHtml}
-<div class="row g-5">
+<div class="row g-4 g-lg-5">
   <div class="col-lg-5">
     <div class="section-eyebrow">Contact</div>
     <h2 class="section-heading">We would love to hear from you</h2>
@@ -659,7 +666,7 @@ export function renderPublicSchoolSite(input: PublicSiteRenderInput): string {
   </div>
 </div>`;
     } else {
-      subBody = `<div class="row align-items-center g-5 mb-5">
+      subBody = `<div class="row align-items-center g-4 g-lg-5 mb-5">
   <div class="col-lg-6">
     <div class="section-eyebrow">About ${schoolName}</div>
     <h2 class="section-heading">A campus built for curiosity and character</h2>
@@ -701,9 +708,13 @@ ${statsStripHtml}`;
   <meta name="description" content="${description}" />
   <link rel="icon" type="image/svg+xml" href="/public/assets/images/logo.svg?v=2" />
   <link rel="canonical" href="${canonical}" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="/public/assets/js/public-theme.js?v=1"></script>
   <link rel="stylesheet" href="/public/assets/css/bootstrap.min.css" />
   <link rel="stylesheet" href="/public/assets/css/bootstrap-icons.css" />
-  <link rel="stylesheet" href="/public/assets/css/theme.css?v=3" />
+  <link rel="stylesheet" href="/public/assets/css/theme.css?v=8" />
 </head>
 <body>
 ${navbar}

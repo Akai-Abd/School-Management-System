@@ -266,7 +266,7 @@ export function SettingsPage() {
 
   return (
     <div>
-      <div className="d-flex justify-content-between align-items-center mb-3">
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h1 className="h3 mb-0">School Settings & Administration</h1>
         {school && (
           <a href="/api/v1/settings/export.json" className="btn btn-sm btn-outline-secondary">
@@ -690,7 +690,7 @@ export function SettingsPage() {
                       <input
                         type="tel"
                         className="form-control form-control-sm"
-                        style={{ width: 200 }}
+                        style={{ width: 200, maxWidth: '100%' }}
                         placeholder="WhatsApp # (optional)"
                         value={contactPhone}
                         onChange={(e) => setContactPhone(e.target.value)}

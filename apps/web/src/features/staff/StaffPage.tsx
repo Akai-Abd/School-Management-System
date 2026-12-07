@@ -115,7 +115,7 @@ export function StaffPage() {
 
   return (
     <div className="d-flex flex-column gap-4">
-      <div className="d-flex justify-content-between align-items-center">
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h1 className="h3 mb-0">Staff & Teachers</h1>
         <input
           className="form-control form-control-sm"

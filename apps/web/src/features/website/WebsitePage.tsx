@@ -123,7 +123,7 @@ export function WebsitePage() {
 
   return (
     <div className="d-flex flex-column gap-4">
-      <div className="d-flex justify-content-between align-items-center">
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h1 className="h3 mb-0">Dynamic School Website (SSR)</h1>
         <a href={publicUrl} target="_blank" rel="noreferrer" className="btn btn-sm btn-outline-primary">
           Open Public Site

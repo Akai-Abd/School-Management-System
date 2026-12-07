@@ -244,9 +244,15 @@ export function AppLayout() {
               </div>
             </div>
 
-            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => void handleSignOut()}>
-              <i className="bi bi-box-arrow-right me-1" aria-hidden="true" />
-              Sign out
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={() => void handleSignOut()}
+            >
+              <i className="bi bi-box-arrow-right me-sm-1" aria-hidden="true" />
+              <span className="d-none d-sm-inline">Sign out</span>
             </button>
           </div>
         </header>
@@ -255,7 +261,7 @@ export function AppLayout() {
           <Outlet />
         </main>
 
-        <footer className="page-footer d-flex justify-content-between align-items-center">
+        <footer className="page-footer d-flex flex-wrap justify-content-between align-items-center gap-2">
           <span>&copy; {new Date().getFullYear()} Akai School Management System</span>
           <span>{activeMembership?.schoolName ?? (isSaasAdmin ? 'Platform Mode' : 'Standalone')}</span>
         </footer>

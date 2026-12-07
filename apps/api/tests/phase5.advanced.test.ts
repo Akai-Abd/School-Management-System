@@ -1,5 +1,6 @@
+import vm from 'node:vm';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import { autoGradeObjectiveAnswer, isAttemptExpired } from '../src/modules/onlineExams/onlineExams.routes.js';
@@ -320,5 +321,79 @@ describe('Phase 5 online exams, SSR website, and role dashboards', () => {
     expect(adminSummary.metrics.totalStudents).toBe(12);
     expect(adminSummary.metrics.activeRoutes).toBe(3);
     expect(adminSummary.metrics.totalStaff).toBe(0);
+  });
+
+  it('should render CSP-safe theme toggle assets across public pages and support light/dark toggling', async () => {
+    const html = renderPublicSchoolSite({
+      school: { name: 'Demo School', slug: 'demo-school' },
+      pageSlug: 'home',
+      stats: { students: 10, teachers: 2, classes: 3, books: 50 },
+      teachers: [],
+      classes: [],
+      announcements: [],
+      events: [],
+      loginUrl: '/login',
+    });
+
+    expect(html).toContain('<script src="/public/assets/js/public-theme.js?v=1"></script>');
+    expect(html).toContain('href="/public/assets/css/theme.css?v=8"');
+    expect(html).toContain('id="public-theme-toggle"');
+    expect(html).not.toContain('bg-white');
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/i);
+    expect(html).not.toMatch(/\bonclick\s*=/i);
+
+    const app = createApp();
+    const jsRes = await request(app).get('/public/assets/js/public-theme.js');
+    expect(jsRes.status).toBe(200);
+    expect(jsRes.text).toContain('akai-theme');
+
+    const cssRes = await request(app).get('/public/assets/css/theme.css');
+    expect(cssRes.status).toBe(200);
+    expect(cssRes.text).toContain('[data-bs-theme="dark"]');
+
+    const listeners: Record<string, () => void> = {};
+    const icon = { className: 'bi bi-moon-stars-fill' };
+    const attrs: Record<string, string> = {};
+    const toggleBtn = {
+      dataset: {} as Record<string, string>,
+      setAttribute: (k: string, v: string) => { attrs[k] = v; },
+      querySelector: () => icon,
+      addEventListener: (ev: string, fn: () => void) => { listeners[ev] = fn; },
+    };
+    const fakeDoc = {
+      readyState: 'complete',
+      documentElement: { dataset: {} as Record<string, string> },
+      getElementById: (id: string) => (id === 'public-theme-toggle' ? toggleBtn : null),
+      addEventListener: vi.fn(),
+    };
+    const store: Record<string, string> = {};
+    const fakeStorage = {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => { store[k] = v; },
+    };
+    const sandbox: Record<string, unknown> = {
+      document: fakeDoc,
+      localStorage: fakeStorage,
+      matchMedia: () => ({ matches: false }),
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(jsRes.text, sandbox);
+
+    const themeApi = sandbox.__akaiPublicTheme as {
+      STORAGE_KEY: string;
+      resolveTheme: (stored: string | null, prefersDark: boolean) => 'light' | 'dark';
+    };
+    expect(themeApi.resolveTheme('dark', false)).toBe('dark');
+    expect(themeApi.resolveTheme('light', true)).toBe('light');
+    expect(themeApi.resolveTheme(null, true)).toBe('dark');
+    expect(themeApi.resolveTheme(null, false)).toBe('light');
+    expect(fakeDoc.documentElement.dataset.bsTheme).toBe('light');
+    expect(attrs['aria-pressed']).toBe('false');
+
+    listeners.click?.();
+    expect(fakeDoc.documentElement.dataset.bsTheme).toBe('dark');
+    expect(store[themeApi.STORAGE_KEY]).toBe('dark');
+    expect(icon.className).toBe('bi bi-sun-fill');
+    expect(attrs['aria-pressed']).toBe('true');
   });
 });
