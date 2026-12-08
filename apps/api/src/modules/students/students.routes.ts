@@ -7,6 +7,7 @@ import {
 import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
 import { nextDocumentNumber, prisma } from '../../lib/prisma.js';
+import { resolveRecordScope } from '../../lib/scope.js';
 import { assertSchoolQuota } from '../../lib/subscription.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody, validateQuery } from '../../middleware/validate.js';
@@ -23,9 +24,11 @@ studentsRouter.get('/', requirePermission('students.view'), validateQuery(pagina
   try {
     const { page, limit, search } = paginationQuerySchema.parse(req.query);
     const skip = (page - 1) * limit;
+    const scope = await resolveRecordScope(req);
 
     const where = {
       deletedAt: null,
+      ...(scope.isRestricted ? { id: { in: [...scope.readableStudentIds] } } : {}),
       ...(search
         ? {
             OR: [
@@ -68,8 +71,19 @@ studentsRouter.get('/', requirePermission('students.view'), validateQuery(pagina
 
 studentsRouter.get('/guardians', requirePermission('students.view'), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
     const items = await req.tenantPrisma!.guardian.findMany({
-      where: { deletedAt: null },
+      where: {
+        deletedAt: null,
+        ...(scope.isRestricted
+          ? {
+              OR: [
+                { userId: req.auth!.userId },
+                { students: { some: { studentId: { in: [...scope.readableStudentIds] } } } },
+              ],
+            }
+          : {}),
+      },
       orderBy: { fullName: 'asc' },
       take: 100,
     });
@@ -81,6 +95,7 @@ studentsRouter.get('/guardians', requirePermission('students.view'), async (req,
 
 studentsRouter.get('/:id', requirePermission('students.view'), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
     const student = await req.tenantPrisma!.student.findFirst({
       where: { id: req.params.id, deletedAt: null },
       include: {
@@ -98,6 +113,9 @@ studentsRouter.get('/:id', requirePermission('students.view'), async (req, res, 
       },
     });
     if (!student) throw Errors.notFound('Student not found');
+    if (scope.isRestricted && !scope.readableStudentIds.has(student.id)) {
+      throw Errors.forbidden('You do not have access to this student record');
+    }
     res.json(student);
   } catch (err) {
     next(err);
@@ -111,11 +129,15 @@ studentsRouter.get('/:id/medical', requirePermission('students.view'), async (re
     const studentId = req.params.id;
     if (!studentId) throw Errors.badRequest('Student ID is required');
 
+    const scope = await resolveRecordScope(req);
     const student = await req.tenantPrisma!.student.findFirst({
       where: { id: studentId, deletedAt: null },
       include: { medicalRecord: true },
     });
     if (!student) throw Errors.notFound('Student not found');
+    if (scope.isRestricted && !scope.readableStudentIds.has(student.id)) {
+      throw Errors.forbidden('You do not have access to this student medical record');
+    }
 
     await recordAuditLog({
       schoolId,

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { createHomeworkSchema, evaluateHomeworkSchema, submitHomeworkSchema } from '@school-erp/contracts';
 import { Errors } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
+import { resolveRecordScope } from '../../lib/scope.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
 
@@ -10,11 +11,21 @@ homeworkRouter.use(requireAuth, requireSchoolContext, requireModule('homework'))
 
 homeworkRouter.get('/', requirePermission('homework.view'), async (req, res, next) => {
   try {
-    const items = await req.tenantPrisma!.homework.findMany({
+    const scope = await resolveRecordScope(req);
+    const rows = await req.tenantPrisma!.homework.findMany({
+      where: scope.isRestricted ? { sectionId: { in: [...scope.readableSectionIds] } } : undefined,
       include: { submissions: true },
       orderBy: { dueDate: 'desc' },
       take: 50,
     });
+    const items = !scope.isRestricted
+      ? rows
+      : rows.map((hw) => ({
+          ...hw,
+          submissions: scope.teacherSectionIds.has(hw.sectionId)
+            ? hw.submissions
+            : hw.submissions.filter((sub) => scope.directStudentIds.has(sub.studentId)),
+        }));
     res.json({ items });
   } catch (err) {
     next(err);
@@ -23,12 +34,17 @@ homeworkRouter.get('/', requirePermission('homework.view'), async (req, res, nex
 
 homeworkRouter.post('/', requireCsrf, requirePermission('homework.create'), validateBody(createHomeworkSchema), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted && !scope.teacherSectionIds.has(req.body.sectionId)) {
+      throw Errors.forbidden('You can only assign homework to your assigned sections');
+    }
     const created = await req.tenantPrisma!.homework.create({
       data: {
         schoolId: req.auth!.activeSchoolId!,
         academicYearId: req.body.academicYearId,
         sectionId: req.body.sectionId,
         subjectId: req.body.subjectId,
+        teacherStaffId: scope.teacherStaffId,
         title: req.body.title,
         description: req.body.description,
         dueDate: new Date(req.body.dueDate),
@@ -47,8 +63,14 @@ homeworkRouter.post('/:id/submit', requireCsrf, requirePermission('homework.crea
     const homeworkId = req.params.id;
     if (!homeworkId) throw Errors.badRequest('Homework ID is required');
 
+    const scope = await resolveRecordScope(req);
     const hw = await req.tenantPrisma!.homework.findFirst({ where: { id: homeworkId } });
     if (!hw) throw Errors.notFound('Homework not found');
+    if (scope.isRestricted) {
+      if (!scope.readableSectionIds.has(hw.sectionId) || !scope.readableStudentIds.has(req.body.studentId)) {
+        throw Errors.forbidden('You can only submit homework for linked or assigned students in this section');
+      }
+    }
 
     const submission = await prisma.homeworkSubmission.upsert({
       where: {
@@ -72,8 +94,15 @@ homeworkRouter.patch('/submissions/:submissionId/evaluate', requireCsrf, require
   try {
     const submissionId = req.params.submissionId;
     if (!submissionId) throw Errors.badRequest('Submission ID is required');
-    const sub = await req.tenantPrisma!.homeworkSubmission.findFirst({ where: { id: submissionId } });
+    const scope = await resolveRecordScope(req);
+    const sub = await req.tenantPrisma!.homeworkSubmission.findFirst({
+      where: { id: submissionId },
+      include: { homework: { select: { sectionId: true } } },
+    });
     if (!sub) throw Errors.notFound('Submission not found');
+    if (scope.isRestricted && !scope.teacherSectionIds.has(sub.homework.sectionId)) {
+      throw Errors.forbidden('You can only evaluate homework for your assigned sections');
+    }
 
     const updated = await prisma.homeworkSubmission.update({
       where: { id: sub.id },

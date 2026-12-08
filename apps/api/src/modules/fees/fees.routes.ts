@@ -19,6 +19,7 @@ import { Errors } from '../../lib/errors.js';
 import { notifyStudentGuardians } from '../../lib/messaging.js';
 import { buildReceiptPdf } from '../../lib/pdf.js';
 import { nextDocumentNumber, prisma } from '../../lib/prisma.js';
+import { resolveRecordScope } from '../../lib/scope.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
 
@@ -68,21 +69,40 @@ export function verifyRazorpayPaymentSignature(
   return sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
 }
 
+async function resolveFeeScope(req: Request): Promise<{ isRestricted: boolean; studentIds: string[] }> {
+  const scope = await resolveRecordScope(req);
+  if (!scope.isRestricted) return { isRestricted: false, studentIds: [] };
+  if (scope.isStudentOnly) {
+    const settings = await req.tenantPrisma!.schoolSetting.findFirst({
+      select: { studentFeeViewEnabled: true },
+    });
+    if (!settings?.studentFeeViewEnabled) {
+      return { isRestricted: true, studentIds: [] };
+    }
+  }
+  return { isRestricted: true, studentIds: [...scope.directStudentIds] };
+}
+
 async function assertInvoicePayAccess(req: Request, studentId: string): Promise<void> {
-  if (req.auth!.permissions.has('fees.create')) return;
-  const userId = req.auth!.userId;
-  const [guardianLink, ownStudent] = await Promise.all([
-    req.tenantPrisma!.studentGuardian.findFirst({
-      where: { studentId, guardian: { userId, deletedAt: null } },
-      select: { studentId: true },
-    }),
-    req.tenantPrisma!.student.findFirst({
-      where: { id: studentId, userId, deletedAt: null },
-      select: { id: true },
-    }),
-  ]);
-  if (!guardianLink && !ownStudent) {
-    throw Errors.forbidden('You do not have permission to pay this invoice');
+  const scope = await resolveRecordScope(req);
+  if (!scope.isRestricted && (req.auth!.roles.includes('school_admin') || req.auth!.permissions.has('fees.create'))) {
+    return;
+  }
+  if (!scope.directStudentIds.has(studentId)) {
+    const userId = req.auth!.userId;
+    const [guardianLink, ownStudent] = await Promise.all([
+      req.tenantPrisma!.studentGuardian.findFirst({
+        where: { studentId, guardian: { userId, deletedAt: null } },
+        select: { studentId: true },
+      }),
+      req.tenantPrisma!.student.findFirst({
+        where: { id: studentId, userId, deletedAt: null },
+        select: { id: true },
+      }),
+    ]);
+    if (!guardianLink && !ownStudent) {
+      throw Errors.forbidden('You do not have permission to pay this invoice');
+    }
   }
 }
 
@@ -147,7 +167,9 @@ feesRouter.post('/fee-structures', requireCsrf, requirePermission('fees.create')
 
 feesRouter.get('/invoices', requirePermission('fees.view'), async (req, res, next) => {
   try {
+    const feeScope = await resolveFeeScope(req);
     const items = await req.tenantPrisma!.invoice.findMany({
+      where: feeScope.isRestricted ? { studentId: { in: feeScope.studentIds } } : undefined,
       include: { items: true },
       orderBy: { createdAt: 'desc' },
       take: 100,
@@ -160,6 +182,8 @@ feesRouter.get('/invoices', requirePermission('fees.view'), async (req, res, nex
 
 feesRouter.post('/invoices', requireCsrf, requirePermission('fees.create'), validateBody(createInvoiceSchema), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted) throw Errors.forbidden('Only finance staff can create invoices');
     const schoolId = req.auth!.activeSchoolId!;
     const totalAmount = req.body.items.reduce((sum: number, item: { amount: number }) => sum + item.amount, 0);
     if (req.body.discountAmount > totalAmount) {
@@ -211,7 +235,9 @@ feesRouter.post('/invoices', requireCsrf, requirePermission('fees.create'), vali
 
 feesRouter.get('/payments', requirePermission('fees.view'), async (req, res, next) => {
   try {
+    const feeScope = await resolveFeeScope(req);
     const items = await req.tenantPrisma!.payment.findMany({
+      where: feeScope.isRestricted ? { studentId: { in: feeScope.studentIds } } : undefined,
       include: { allocations: true, credits: true, refunds: true },
       orderBy: { createdAt: 'desc' },
       take: 100,
@@ -224,6 +250,8 @@ feesRouter.get('/payments', requirePermission('fees.view'), async (req, res, nex
 
 feesRouter.post('/payments', requireCsrf, requirePermission('fees.create'), validateBody(collectPaymentSchema), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted) throw Errors.forbidden('Only finance staff can collect payments');
     const schoolId = req.auth!.activeSchoolId!;
     const idempotencyKey = req.header('idempotency-key');
     const routeKey = 'POST:/api/v1/fees/payments';
@@ -334,11 +362,15 @@ feesRouter.post('/payments', requireCsrf, requirePermission('fees.create'), vali
 
 feesRouter.get('/payments/:id/receipt', requirePermission('fees.view'), async (req, res, next) => {
   try {
+    const feeScope = await resolveFeeScope(req);
     const payment = await req.tenantPrisma!.payment.findFirst({
       where: { id: req.params.id },
       include: { allocations: { include: { invoice: true } } },
     });
     if (!payment) throw Errors.notFound('Payment not found');
+    if (feeScope.isRestricted && !feeScope.studentIds.includes(payment.studentId)) {
+      throw Errors.forbidden('You do not have access to this receipt');
+    }
     res.json({ receipt: payment });
   } catch (err) {
     next(err);
@@ -348,11 +380,15 @@ feesRouter.get('/payments/:id/receipt', requirePermission('fees.view'), async (r
 feesRouter.get('/payments/:id/receipt.pdf', requirePermission('fees.view'), async (req, res, next) => {
   try {
     const schoolId = req.auth!.activeSchoolId!;
+    const feeScope = await resolveFeeScope(req);
     const payment = await req.tenantPrisma!.payment.findFirst({
       where: { id: req.params.id },
       include: { allocations: { include: { invoice: true } } },
     });
     if (!payment) throw Errors.notFound('Payment not found');
+    if (feeScope.isRestricted && !feeScope.studentIds.includes(payment.studentId)) {
+      throw Errors.forbidden('You do not have access to this receipt');
+    }
 
     const [school, student] = await Promise.all([
       prisma.school.findUnique({ where: { id: schoolId } }),
@@ -383,6 +419,8 @@ feesRouter.get('/payments/:id/receipt.pdf', requirePermission('fees.view'), asyn
 
 feesRouter.post('/payments/:id/bounce', requireCsrf, requirePermission('fees.update'), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted) throw Errors.forbidden('Only finance staff can mark payments bounced');
     const schoolId = req.auth!.activeSchoolId!;
     const paymentId = req.params.id;
     if (!paymentId) throw Errors.badRequest('Payment ID is required');
@@ -446,7 +484,11 @@ feesRouter.post('/payments/:id/bounce', requireCsrf, requirePermission('fees.upd
 
 feesRouter.get('/refunds', requirePermission('fees.view'), async (req, res, next) => {
   try {
-    const items = await req.tenantPrisma!.paymentRefund.findMany({ orderBy: { createdAt: 'desc' } });
+    const feeScope = await resolveFeeScope(req);
+    const items = await req.tenantPrisma!.paymentRefund.findMany({
+      where: feeScope.isRestricted ? { payment: { studentId: { in: feeScope.studentIds } } } : undefined,
+      orderBy: { createdAt: 'desc' },
+    });
     res.json({ items });
   } catch (err) {
     next(err);
@@ -456,11 +498,15 @@ feesRouter.get('/refunds', requirePermission('fees.view'), async (req, res, next
 feesRouter.post('/refunds', requireCsrf, requirePermission('fees.create'), validateBody(requestRefundSchema), async (req, res, next) => {
   try {
     const schoolId = req.auth!.activeSchoolId!;
+    const feeScope = await resolveFeeScope(req);
     const payment = await req.tenantPrisma!.payment.findFirst({
       where: { id: req.body.paymentId },
       include: { refunds: { where: { status: { in: ['pending', 'approved'] } } } },
     });
     if (!payment) throw Errors.notFound('Payment not found');
+    if (feeScope.isRestricted && !feeScope.studentIds.includes(payment.studentId)) {
+      throw Errors.forbidden('You can only request refunds for your linked student payments');
+    }
     if (payment.instrumentStatus === 'bounced') throw Errors.badRequest('Cannot refund a bounced cheque');
 
     const alreadyRefunded = payment.refunds.reduce((sum, r) => sum + Number(r.amount), 0);
@@ -485,6 +531,8 @@ feesRouter.post('/refunds', requireCsrf, requirePermission('fees.create'), valid
 
 feesRouter.patch('/refunds/:id/decide', requireCsrf, requirePermission('fees.approve'), validateBody(decideRefundSchema), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted) throw Errors.forbidden('Only finance staff can decide refunds');
     const schoolId = req.auth!.activeSchoolId!;
     const refundId = req.params.id;
     if (!refundId) throw Errors.badRequest('Refund ID is required');
@@ -532,10 +580,17 @@ feesRouter.patch('/refunds/:id/decide', requireCsrf, requirePermission('fees.app
 
 feesRouter.get('/summary', requirePermission('fees.view'), async (req, res, next) => {
   try {
+    const feeScope = await resolveFeeScope(req);
+    const studentFilter = feeScope.isRestricted ? { studentId: { in: feeScope.studentIds } } : {};
     const [invoices, payments, refunds] = await Promise.all([
-      req.tenantPrisma!.invoice.findMany({ where: { status: { not: 'cancelled' } } }),
-      req.tenantPrisma!.payment.findMany({ where: { instrumentStatus: { not: 'bounced' } } }),
-      req.tenantPrisma!.paymentRefund.findMany({ where: { status: 'approved' } }),
+      req.tenantPrisma!.invoice.findMany({ where: { status: { not: 'cancelled' }, ...studentFilter } }),
+      req.tenantPrisma!.payment.findMany({ where: { instrumentStatus: { not: 'bounced' }, ...studentFilter } }),
+      req.tenantPrisma!.paymentRefund.findMany({
+        where: {
+          status: 'approved',
+          ...(feeScope.isRestricted ? { payment: { studentId: { in: feeScope.studentIds } } } : {}),
+        },
+      }),
     ]);
 
     const totalInvoiced = invoices.reduce((s, i) => s + Number(i.totalAmount) - Number(i.discountAmount), 0);
@@ -554,6 +609,8 @@ feesRouter.get('/summary', requirePermission('fees.view'), async (req, res, next
 
 feesRouter.post('/invoices/bulk', requireCsrf, requirePermission('fees.create'), validateBody(bulkGenerateInvoicesSchema), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted) throw Errors.forbidden('Only finance staff can generate bulk invoices');
     const schoolId = req.auth!.activeSchoolId!;
     const { feeStructureId, academicYearId, classId, dueDate, discountAmount } = req.body;
 
@@ -644,6 +701,8 @@ feesRouter.post('/invoices/bulk', requireCsrf, requirePermission('fees.create'),
 
 feesRouter.post('/reminders', requireCsrf, requirePermission('fees.create'), validateBody(sendFeeRemindersSchema), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted) throw Errors.forbidden('Only finance staff can send fee reminders');
     const schoolId = req.auth!.activeSchoolId!;
     const cutoff = new Date(Date.now() + Number(req.body.includeUpcomingDays) * 86_400_000);
     const dueInvoices = await req.tenantPrisma!.invoice.findMany({

@@ -11,6 +11,16 @@ export const createPlanSchema = z.object({
   razorpayPlanId: z.string().trim().min(3).max(100).optional(),
 });
 
+export const updatePlanSchema = z.object({
+  name: z.string().trim().min(2).max(100).optional(),
+  maxStudents: z.coerce.number().int().positive().optional(),
+  maxStaff: z.coerce.number().int().positive().optional(),
+  enabledModules: z.array(z.enum(CONFIGURABLE_MODULE_KEYS)).min(1).optional(),
+  priceMonthlyInr: z.coerce.number().nonnegative().optional(),
+  razorpayPlanId: z.string().trim().min(3).max(100).nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+
 export const onboardSchoolSchema = z.object({
   name: z.string().trim().min(2).max(160),
   slug: z.string().trim().min(2).max(60).regex(/^[a-z0-9-]+$/),
@@ -19,6 +29,15 @@ export const onboardSchoolSchema = z.object({
   adminPassword: z.string().min(10).max(128),
   planId: z.string().uuid().optional(),
   trialDays: z.coerce.number().int().min(0).max(365).optional(),
+});
+
+export const updatePlatformSchoolSchema = z.object({
+  name: z.string().trim().min(2).max(160).optional(),
+  slug: z.string().trim().min(2).max(60).regex(/^[a-z0-9-]+$/).optional(),
+  timezone: z.string().trim().min(2).max(64).optional(),
+  currency: z.string().trim().length(3).toUpperCase().optional(),
+  status: z.enum(['active', 'inactive', 'suspended']).optional(),
+  archive: z.boolean().optional(),
 });
 
 export const updateSchoolStatusSchema = z.object({

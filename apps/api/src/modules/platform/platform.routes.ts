@@ -7,8 +7,9 @@ import {
   createSupportGrantSchema,
   issuePlatformLicenseSchema,
   onboardSchoolSchema,
-  SYSTEM_ROLE_KEYS,
   transferPlatformLicenseSchema,
+  updatePlanSchema,
+  updatePlatformSchoolSchema,
   updateSchoolStatusSchema,
   updateSchoolSubscriptionSchema,
   updateWhatsappConfigSchema,
@@ -28,6 +29,7 @@ import {
   verifySignedLicenseKey,
 } from '../../lib/license.js';
 import { prisma } from '../../lib/prisma.js';
+import { seedDefaultRolesForSchool } from '../../lib/rbacSeed.js';
 import { syncSchoolModulesForPlan } from '../../lib/subscription.js';
 import { requireAuth, requireCsrf, requirePlatformAdmin } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
@@ -58,6 +60,47 @@ platformRouter.post('/plans', requireCsrf, validateBody(createPlanSchema), async
       },
     });
     res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+platformRouter.patch('/plans/:id', requireCsrf, validateBody(updatePlanSchema), async (req, res, next) => {
+  try {
+    const planId = req.params.id;
+    if (!planId) throw Errors.badRequest('Plan ID is required');
+    const existing = await prisma.subscriptionPlan.findUnique({ where: { id: planId } });
+    if (!existing) throw Errors.notFound('Subscription plan not found');
+
+    const { enabledModules, ...rest } = req.body;
+    const updated = await prisma.$transaction(async (tx) => {
+      const plan = await tx.subscriptionPlan.update({
+        where: { id: planId },
+        data: {
+          ...rest,
+          ...(enabledModules !== undefined ? { enabledModulesJson: enabledModules } : {}),
+        },
+      });
+      if (enabledModules !== undefined) {
+        const subs = await tx.schoolSubscription.findMany({
+          where: { planId },
+          select: { schoolId: true },
+        });
+        for (const s of subs) {
+          await syncSchoolModulesForPlan(tx, s.schoolId, enabledModules);
+        }
+      }
+      await tx.platformAuditLog.create({
+        data: {
+          actorUserId: req.auth!.userId,
+          action: 'platform.plan_updated',
+          metadata: { planId, changes: req.body },
+        },
+      });
+      return plan;
+    });
+
+    res.json(updated);
   } catch (err) {
     next(err);
   }
@@ -110,6 +153,8 @@ platformRouter.get('/schools', async (_req, res, next) => {
 platformRouter.post('/schools', requireCsrf, validateBody(onboardSchoolSchema), async (req, res, next) => {
   try {
     const { name, slug, adminEmail, adminName, adminPassword, planId, trialDays } = req.body;
+    const duplicateSlug = await prisma.school.findFirst({ where: { slug, deletedAt: null }, select: { id: true } });
+    if (duplicateSlug) throw Errors.conflict(`School slug '${slug}' is already in use`);
     const passwordHash = await argon2.hash(adminPassword, { type: argon2.argon2id });
     const allPermissions = await prisma.permission.findMany();
 
@@ -139,29 +184,7 @@ platformRouter.post('/schools', requireCsrf, validateBody(onboardSchoolSchema), 
         });
       }
 
-      let adminRoleId = '';
-      for (const roleKey of SYSTEM_ROLE_KEYS) {
-        if (roleKey === 'super_admin') continue;
-        const role = await tx.role.create({
-          data: {
-            schoolId: createdSchool.id,
-            key: roleKey,
-            name: roleKey.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-            isSystem: true,
-          },
-        });
-        if (roleKey === 'school_admin') adminRoleId = role.id;
-      }
-
-      if (adminRoleId && allPermissions.length > 0) {
-        await tx.rolePermission.createMany({
-          data: allPermissions.map((p) => ({
-            roleId: adminRoleId,
-            schoolId: createdSchool.id,
-            permissionId: p.id,
-          })),
-        });
-      }
+      const adminRoleId = await seedDefaultRolesForSchool(tx, createdSchool.id, allPermissions);
 
       let user = await tx.user.findFirst({ where: { email: adminEmail, deletedAt: null } });
       if (!user) {
@@ -200,6 +223,51 @@ platformRouter.post('/schools', requireCsrf, validateBody(onboardSchoolSchema), 
     });
 
     res.status(201).json(school);
+  } catch (err) {
+    next(err);
+  }
+});
+
+platformRouter.patch('/schools/:id', requireCsrf, validateBody(updatePlatformSchoolSchema), async (req, res, next) => {
+  try {
+    const schoolId = req.params.id;
+    if (!schoolId) throw Errors.badRequest('School ID is required');
+    const existing = await prisma.school.findUnique({ where: { id: schoolId } });
+    if (!existing) throw Errors.notFound('School not found');
+    if (existing.deletedAt !== null && req.body.archive !== false) {
+      throw Errors.notFound('School not found');
+    }
+
+    const { archive, ...fields } = req.body;
+    if (fields.slug && fields.slug !== existing.slug) {
+      const slugOwner = await prisma.school.findFirst({
+        where: { slug: fields.slug, deletedAt: null, id: { not: schoolId } },
+        select: { id: true },
+      });
+      if (slugOwner) throw Errors.conflict(`School slug '${fields.slug}' is already in use`);
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const school = await tx.school.update({
+        where: { id: schoolId },
+        data: {
+          ...fields,
+          ...(archive === true ? { deletedAt: new Date(), status: 'inactive' } : {}),
+          ...(archive === false ? { deletedAt: null } : {}),
+        },
+      });
+      await tx.platformAuditLog.create({
+        data: {
+          actorUserId: req.auth!.userId,
+          schoolId,
+          action: 'platform.school_updated',
+          metadata: req.body,
+        },
+      });
+      return school;
+    });
+
+    res.json(updated);
   } catch (err) {
     next(err);
   }

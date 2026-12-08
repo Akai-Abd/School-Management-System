@@ -45,6 +45,8 @@ import {
   resetPasswordSchema,
   switchSchoolSchema,
   updateDocumentSequenceSchema,
+  updatePlanSchema,
+  updatePlatformSchoolSchema,
   updateRoleSchema,
   updateSchoolModulesSchema,
   updateSchoolSettingsSchema,
@@ -606,6 +608,32 @@ export function buildOpenApiDocument() {
     security: [{ sessionCookie: [] }],
     request: { body: { content: { 'application/json': { schema: onboardSchoolSchema } } } },
     responses: { 201: { description: 'School onboarded' } },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/platform/schools/{id}',
+    tags: ['Platform'],
+    summary: 'Update or archive a school tenant (SaaS Super Admin)',
+    security: [{ sessionCookie: [] }],
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+      body: { content: { 'application/json': { schema: updatePlatformSchoolSchema } } },
+    },
+    responses: { 200: { description: 'School updated' } },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/platform/plans/{id}',
+    tags: ['Platform'],
+    summary: 'Update a SaaS subscription plan (SaaS Super Admin)',
+    security: [{ sessionCookie: [] }],
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+      body: { content: { 'application/json': { schema: updatePlanSchema } } },
+    },
+    responses: { 200: { description: 'Plan updated' } },
   });
 
   registry.registerPath({

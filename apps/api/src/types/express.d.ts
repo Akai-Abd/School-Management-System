@@ -11,6 +11,7 @@ export interface AuthContext {
   permissions: Set<string>;
   roles: string[];
   enabledModules: Set<string>;
+  subscriptionAccessMode?: 'full' | 'read_only' | 'blocked';
   subscriptionBlockedReason?: string;
 }
 

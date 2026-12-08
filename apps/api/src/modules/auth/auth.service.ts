@@ -10,6 +10,7 @@ import { env } from '../../config/env.js';
 import { recordAuditLog } from '../../lib/audit.js';
 import { AppError, Errors } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
+import { getSubscriptionState } from '../../lib/subscription.js';
 import { buildOtpAuthUri, generateRecoveryCodes, generateTotpSecret, verifyTotpCode } from '../../lib/totp.js';
 import { generateOpaqueToken, hashToken, resolveEnabledModules } from '../../middleware/auth.js';
 
@@ -38,7 +39,7 @@ export async function buildAuthMe(
         },
         include: {
           school: {
-            include: { modules: true },
+            include: { modules: true, subscription: true },
           },
           userRoles: {
             include: {
@@ -57,6 +58,11 @@ export async function buildAuthMe(
   if (!user || !user.isActive || user.deletedAt !== null) {
     throw Errors.unauthorized();
   }
+
+  const activeSub = activeSchoolId
+    ? user.memberships.find((m) => m.schoolId === activeSchoolId)?.school.subscription
+    : undefined;
+  const subState = getSubscriptionState(activeSub);
 
   return {
     user: {
@@ -88,6 +94,15 @@ export async function buildAuthMe(
     }),
     csrfToken,
     appMode: env.APP_MODE,
+    ...(subState.mode !== 'full'
+      ? {
+          subscriptionNotice: {
+            mode: subState.mode,
+            reason: subState.reason,
+            graceEndsAt: subState.graceEndsAt ? subState.graceEndsAt.toISOString() : null,
+          },
+        }
+      : {}),
   };
 }
 

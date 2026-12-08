@@ -21,6 +21,8 @@ interface SchoolItem {
   id: string;
   name: string;
   slug: string;
+  timezone?: string;
+  currency?: string;
   status: string;
   installationId?: string;
   _count: { memberships: number };
@@ -88,6 +90,8 @@ export function PlatformPage() {
   const setTab = (next: PlatformTab) => setSearchParams(next === 'schools' ? {} : { tab: next });
   const [notice, setNotice] = useState<string | null>(null);
   const [subEditorSchoolId, setSubEditorSchoolId] = useState<string | null>(null);
+  const [editSchoolId, setEditSchoolId] = useState<string | null>(null);
+  const [editPlanId, setEditPlanId] = useState<string | null>(null);
   const [grantSchoolId, setGrantSchoolId] = useState<string | null>(null);
   const [selectedModules, setSelectedModules] = useState<string[]>([...CONFIGURABLE_MODULE_KEYS]);
   const [issueDuration, setIssueDuration] = useState<'31' | '183' | '365' | 'custom'>('31');
@@ -167,6 +171,17 @@ export function PlatformPage() {
     onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Support grant failed'),
   });
 
+  const updateSchool = useMutation({
+    mutationFn: ({ id, ...body }: { id: string; name: string; slug: string; timezone: string; currency: string }) =>
+      apiFetch(`/api/v1/platform/schools/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    onSuccess: async () => {
+      setEditSchoolId(null);
+      setNotice('School details updated.');
+      await queryClient.invalidateQueries({ queryKey: ['platform', 'schools'] });
+    },
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'School update failed'),
+  });
+
   const createPlan = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
       apiFetch('/api/v1/platform/plans', { method: 'POST', body: JSON.stringify(body) }),
@@ -175,6 +190,17 @@ export function PlatformPage() {
       await queryClient.invalidateQueries({ queryKey: ['platform', 'plans'] });
     },
     onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Plan creation failed'),
+  });
+
+  const updatePlan = useMutation({
+    mutationFn: ({ id, ...body }: { id: string; name: string; priceMonthlyInr: number; maxStudents: number; maxStaff: number; isActive: boolean }) =>
+      apiFetch(`/api/v1/platform/plans/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    onSuccess: async () => {
+      setEditPlanId(null);
+      setNotice('Subscription plan updated.');
+      await queryClient.invalidateQueries({ queryKey: ['platform', 'plans'] });
+    },
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Plan update failed'),
   });
 
   const saveWhatsappConfig = useMutation({
@@ -370,12 +396,42 @@ export function PlatformPage() {
                             </button>
                             <button
                               type="button"
+                              className="btn btn-sm btn-outline-secondary py-0"
+                              onClick={() => setEditSchoolId(editSchoolId === s.id ? null : s.id)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
                               className="btn btn-sm btn-outline-warning py-0"
                               onClick={() => setGrantSchoolId(grantSchoolId === s.id ? null : s.id)}
                             >
                               Support
                             </button>
                           </div>
+
+                          {editSchoolId === s.id && (
+                            <form
+                              className="d-flex flex-wrap gap-1 mt-2"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                const fd = new FormData(e.currentTarget);
+                                updateSchool.mutate({
+                                  id: s.id,
+                                  name: String(fd.get('name') ?? ''),
+                                  slug: String(fd.get('slug') ?? ''),
+                                  timezone: String(fd.get('timezone') ?? 'Asia/Kolkata'),
+                                  currency: String(fd.get('currency') ?? 'INR'),
+                                });
+                              }}
+                            >
+                              <input name="name" className="form-control form-control-sm w-auto" defaultValue={s.name} required />
+                              <input name="slug" className="form-control form-control-sm w-auto" defaultValue={s.slug} required />
+                              <input name="timezone" className="form-control form-control-sm w-auto" defaultValue={s.timezone ?? 'Asia/Kolkata'} required />
+                              <input name="currency" className="form-control form-control-sm w-auto" style={{ maxWidth: 70 }} maxLength={3} defaultValue={s.currency ?? 'INR'} required />
+                              <button type="submit" className="btn btn-sm btn-primary py-0" disabled={updateSchool.isPending}>Save</button>
+                            </form>
+                          )}
 
                           {subEditorSchoolId === s.id && (
                             <form
@@ -524,7 +580,7 @@ export function PlatformPage() {
               <div className="table-responsive">
                 <table className="table table-sm mb-0">
                   <thead>
-                    <tr><th>Code</th><th>Name</th><th>Monthly (INR)</th><th>Limits</th><th>Modules</th><th>Razorpay Plan</th></tr>
+                    <tr><th>Code</th><th>Name</th><th>Monthly (INR)</th><th>Limits</th><th>Modules</th><th>Status</th><th>Actions</th></tr>
                   </thead>
                   <tbody>
                     {plans.map((p) => (
@@ -534,7 +590,43 @@ export function PlatformPage() {
                         <td>₹{p.priceMonthlyInr}</td>
                         <td className="small">{p.maxStudents} students / {p.maxStaff} staff</td>
                         <td className="small">{p.enabledModulesJson.join(', ')}</td>
-                        <td><code>{p.razorpayPlanId ?? 'auto'}</code></td>
+                        <td><span className={`badge ${p.isActive ? 'text-bg-success' : 'text-bg-secondary'}`}>{p.isActive ? 'Active' : 'Inactive'}</span></td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-primary py-0"
+                            onClick={() => setEditPlanId(editPlanId === p.id ? null : p.id)}
+                          >
+                            Edit
+                          </button>
+                          {editPlanId === p.id && (
+                            <form
+                              className="d-flex flex-wrap gap-1 mt-2"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                const fd = new FormData(e.currentTarget);
+                                updatePlan.mutate({
+                                  id: p.id,
+                                  name: String(fd.get('name') ?? p.name),
+                                  priceMonthlyInr: Number(fd.get('priceMonthlyInr') ?? p.priceMonthlyInr),
+                                  maxStudents: Number(fd.get('maxStudents') ?? p.maxStudents),
+                                  maxStaff: Number(fd.get('maxStaff') ?? p.maxStaff),
+                                  isActive: fd.get('isActive') === 'true',
+                                });
+                              }}
+                            >
+                              <input name="name" className="form-control form-control-sm w-auto" defaultValue={p.name} required />
+                              <input name="priceMonthlyInr" type="number" min={0} step="0.01" className="form-control form-control-sm w-auto" style={{ maxWidth: 95 }} defaultValue={p.priceMonthlyInr} required />
+                              <input name="maxStudents" type="number" min={1} className="form-control form-control-sm w-auto" style={{ maxWidth: 95 }} defaultValue={p.maxStudents} required />
+                              <input name="maxStaff" type="number" min={1} className="form-control form-control-sm w-auto" style={{ maxWidth: 85 }} defaultValue={p.maxStaff} required />
+                              <select name="isActive" className="form-select form-select-sm w-auto" defaultValue={String(p.isActive)}>
+                                <option value="true">Active</option>
+                                <option value="false">Inactive</option>
+                              </select>
+                              <button type="submit" className="btn btn-sm btn-primary py-0" disabled={updatePlan.isPending}>Save</button>
+                            </form>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

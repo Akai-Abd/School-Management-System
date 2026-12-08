@@ -4,7 +4,7 @@ import { CONFIGURABLE_MODULE_KEYS, type ConfigurableModuleKey } from '@school-er
 import { env } from '../config/env.js';
 import { Errors } from '../lib/errors.js';
 import { forTenant, prisma } from '../lib/prisma.js';
-import { getSubscriptionBlockReason } from '../lib/subscription.js';
+import { getSubscriptionState, type SubscriptionAccessMode } from '../lib/subscription.js';
 
 export function resolveEnabledModules(rows: Array<{ moduleKey: string; isEnabled: boolean }>): string[] {
   if (rows.length === 0) return [...CONFIGURABLE_MODULE_KEYS];
@@ -56,6 +56,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     const permissions = new Set<string>();
     const roles: string[] = [];
     const enabledModules = new Set<string>();
+    let subscriptionAccessMode: SubscriptionAccessMode = 'full';
     let subscriptionBlockedReason: string | undefined;
 
     if (session.activeSchoolId) {
@@ -96,7 +97,9 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
         return next(Errors.forbidden('No active membership for selected school'));
       }
 
-      subscriptionBlockedReason = getSubscriptionBlockReason(membership.school.subscription);
+      const subState = getSubscriptionState(membership.school.subscription);
+      subscriptionAccessMode = subState.mode;
+      subscriptionBlockedReason = subState.reason;
 
       for (const modKey of resolveEnabledModules(membership.school.modules)) {
         enabledModules.add(modKey);
@@ -122,6 +125,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       permissions,
       roles,
       enabledModules,
+      subscriptionAccessMode,
       subscriptionBlockedReason,
     };
 
@@ -158,8 +162,13 @@ export function requireSchoolContext(req: Request, _res: Response, next: NextFun
     return next(Errors.forbidden('Active school context is required'));
   }
   // Allow billing routes even when expired/past_due so school_admin can renew via Razorpay.
-  if (req.auth.subscriptionBlockedReason && req.baseUrl !== '/api/v1/billing') {
-    return next(Errors.forbidden(req.auth.subscriptionBlockedReason));
+  if (req.baseUrl !== '/api/v1/billing') {
+    if (req.auth.subscriptionAccessMode === 'blocked') {
+      return next(Errors.forbidden(req.auth.subscriptionBlockedReason));
+    }
+    if (req.auth.subscriptionAccessMode === 'read_only' && MUTATING_METHODS.has(req.method.toUpperCase())) {
+      return next(Errors.forbidden(req.auth.subscriptionBlockedReason));
+    }
   }
   req.tenantPrisma = forTenant(req.auth.activeSchoolId);
   next();

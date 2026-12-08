@@ -10,6 +10,7 @@ import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
 import { notifyStudentGuardians } from '../../lib/messaging.js';
 import { prisma } from '../../lib/prisma.js';
+import { resolveRecordScope } from '../../lib/scope.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
 
@@ -18,11 +19,21 @@ attendanceRouter.use(requireAuth, requireSchoolContext, requireModule('attendanc
 
 attendanceRouter.get('/sessions', requirePermission('attendance.view'), async (req, res, next) => {
   try {
-    const items = await req.tenantPrisma!.attendanceSession.findMany({
+    const scope = await resolveRecordScope(req);
+    const sessions = await req.tenantPrisma!.attendanceSession.findMany({
+      where: scope.isRestricted ? { sectionId: { in: [...scope.readableSectionIds] } } : undefined,
       include: { records: true },
       orderBy: { attendanceDate: 'desc' },
       take: 30,
     });
+    const items = !scope.isRestricted
+      ? sessions
+      : sessions.map((s) => ({
+          ...s,
+          records: scope.teacherSectionIds.has(s.sectionId)
+            ? s.records
+            : s.records.filter((r) => scope.directStudentIds.has(r.studentId)),
+        }));
     res.json({ items });
   } catch (err) {
     next(err);
@@ -34,6 +45,11 @@ attendanceRouter.post('/student-bulk', requireCsrf, requirePermission('attendanc
     const schoolId = req.auth!.activeSchoolId!;
     const { academicYearId, sectionId, attendanceDate, periodNumber, entries } = req.body;
     const dateObj = new Date(attendanceDate);
+
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted && !scope.teacherSectionIds.has(sectionId)) {
+      throw Errors.forbidden('You can only mark attendance for your assigned sections');
+    }
 
     const section = await req.tenantPrisma!.section.findFirst({ where: { id: sectionId, deletedAt: null } });
     if (!section) throw Errors.badRequest('Section not found in active school');
@@ -110,8 +126,15 @@ attendanceRouter.patch('/student/:recordId', requireCsrf, requirePermission('att
     const recordId = req.params.recordId;
     if (!recordId) throw Errors.badRequest('Record ID is required');
 
-    const existing = await req.tenantPrisma!.studentAttendance.findFirst({ where: { id: recordId } });
+    const scope = await resolveRecordScope(req);
+    const existing = await req.tenantPrisma!.studentAttendance.findFirst({
+      where: { id: recordId },
+      include: { session: { select: { sectionId: true } } },
+    });
     if (!existing) throw Errors.notFound('Attendance record not found');
+    if (scope.isRestricted && !scope.teacherSectionIds.has(existing.session.sectionId)) {
+      throw Errors.forbidden('You can only correct attendance for your assigned sections');
+    }
 
     await prisma.studentAttendance.update({
       where: { id: existing.id },
@@ -137,11 +160,18 @@ attendanceRouter.patch('/student/:recordId', requireCsrf, requirePermission('att
 
 attendanceRouter.get('/staff', requirePermission('attendance.view'), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted && !scope.teacherStaffId) {
+      return res.json({ items: [] });
+    }
     const rawDate = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
       ? new Date(req.query.date)
       : undefined;
     const items = await req.tenantPrisma!.staffAttendance.findMany({
-      where: rawDate ? { attendanceDate: rawDate } : undefined,
+      where: {
+        ...(rawDate ? { attendanceDate: rawDate } : {}),
+        ...(scope.isRestricted && scope.teacherStaffId ? { staffId: scope.teacherStaffId } : {}),
+      },
       orderBy: { attendanceDate: 'desc' },
       take: 200,
     });
@@ -153,6 +183,10 @@ attendanceRouter.get('/staff', requirePermission('attendance.view'), async (req,
 
 attendanceRouter.post('/staff-bulk', requireCsrf, requirePermission('attendance.create'), validateBody(bulkStaffAttendanceSchema), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted) {
+      throw Errors.forbidden('Only administrators or HR staff can record bulk staff attendance');
+    }
     const schoolId = req.auth!.activeSchoolId!;
     const dateObj = new Date(req.body.attendanceDate);
     const entries = req.body.entries as Array<{ staffId: string; status: 'present' | 'absent' | 'late' | 'half_day' | 'excused'; remarks?: string }>;
@@ -196,7 +230,10 @@ attendanceRouter.post('/staff-bulk', requireCsrf, requirePermission('attendance.
 
 attendanceRouter.get('/summary', requirePermission('attendance.view'), async (req, res, next) => {
   try {
-    const records = await req.tenantPrisma!.studentAttendance.findMany();
+    const scope = await resolveRecordScope(req);
+    const records = await req.tenantPrisma!.studentAttendance.findMany({
+      where: scope.isRestricted ? { studentId: { in: [...scope.readableStudentIds] } } : undefined,
+    });
     const byStudent = new Map<string, { total: number; present: number }>();
     for (const r of records) {
       const curr = byStudent.get(r.studentId) ?? { total: 0, present: 0 };
@@ -218,7 +255,16 @@ attendanceRouter.get('/summary', requirePermission('attendance.view'), async (re
 
 attendanceRouter.get('/leaves', requirePermission('attendance.view'), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
     const items = await req.tenantPrisma!.leaveRequest.findMany({
+      where: scope.isRestricted
+        ? {
+            OR: [
+              { studentId: { in: [...scope.readableStudentIds] } },
+              ...(scope.teacherStaffId ? [{ staffId: scope.teacherStaffId }] : []),
+            ],
+          }
+        : undefined,
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
@@ -234,6 +280,17 @@ attendanceRouter.post('/leaves', requireCsrf, requirePermission('attendance.crea
     const startDate = new Date(req.body.startDate);
     const endDate = new Date(req.body.endDate);
     if (startDate > endDate) throw Errors.badRequest('Leave start date cannot be after end date');
+
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted) {
+      if (req.body.applicantType === 'student') {
+        if (!req.body.studentId || !scope.readableStudentIds.has(req.body.studentId)) {
+          throw Errors.forbidden('You can only submit student leave requests for linked or assigned students');
+        }
+      } else if (!req.body.staffId || scope.teacherStaffId !== req.body.staffId) {
+        throw Errors.forbidden('You can only submit staff leave requests for yourself');
+      }
+    }
 
     const created = await req.tenantPrisma!.leaveRequest.create({
       data: {
@@ -256,8 +313,15 @@ attendanceRouter.patch('/leaves/:id/review', requireCsrf, requirePermission('att
   try {
     const leaveId = req.params.id;
     if (!leaveId) throw Errors.badRequest('Leave request ID is required');
+    const scope = await resolveRecordScope(req);
     const leave = await req.tenantPrisma!.leaveRequest.findFirst({ where: { id: leaveId } });
     if (!leave) throw Errors.notFound('Leave request not found');
+    if (
+      scope.isRestricted &&
+      (!scope.isTeacher || leave.applicantType !== 'student' || !leave.studentId || !scope.readableStudentIds.has(leave.studentId))
+    ) {
+      throw Errors.forbidden('You can only review student leave requests for your assigned sections');
+    }
 
     await prisma.leaveRequest.update({
       where: { id: leave.id },
@@ -275,11 +339,18 @@ attendanceRouter.patch('/leaves/:id/review', requireCsrf, requirePermission('att
 
 attendanceRouter.get('/staff', requirePermission('attendance.view'), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted && !scope.teacherStaffId) {
+      return res.json({ items: [] });
+    }
     const rawDate = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
       ? new Date(req.query.date)
       : undefined;
     const items = await req.tenantPrisma!.staffAttendance.findMany({
-      where: rawDate ? { attendanceDate: rawDate } : undefined,
+      where: {
+        ...(rawDate ? { attendanceDate: rawDate } : {}),
+        ...(scope.isRestricted && scope.teacherStaffId ? { staffId: scope.teacherStaffId } : {}),
+      },
       orderBy: { attendanceDate: 'desc' },
       take: 200,
     });
@@ -291,6 +362,10 @@ attendanceRouter.get('/staff', requirePermission('attendance.view'), async (req,
 
 attendanceRouter.post('/staff-bulk', requireCsrf, requirePermission('attendance.create'), validateBody(bulkStaffAttendanceSchema), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
+    if (scope.isRestricted) {
+      throw Errors.forbidden('Only administrators or HR staff can record bulk staff attendance');
+    }
     const schoolId = req.auth!.activeSchoolId!;
     const dateObj = new Date(req.body.attendanceDate);
     const entries = req.body.entries as Array<{ staffId: string; status: 'present' | 'absent' | 'late' | 'half_day' | 'excused'; remarks?: string }>;

@@ -78,5 +78,12 @@ export const authMeResponseSchema = z.object({
   memberships: z.array(schoolMembershipSummarySchema),
   csrfToken: z.string(),
   appMode: z.enum(['saas', 'standalone']),
+  subscriptionNotice: z
+    .object({
+      mode: z.enum(['full', 'read_only', 'blocked']),
+      reason: z.string().optional(),
+      graceEndsAt: z.string().datetime().nullable().optional(),
+    })
+    .optional(),
 });
 export type AuthMeResponse = z.infer<typeof authMeResponseSchema>;

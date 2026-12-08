@@ -5,6 +5,7 @@ import argon2 from 'argon2';
 import { PrismaClient } from '@prisma/client';
 import { CONFIGURABLE_MODULE_KEYS, PERMISSION_ACTIONS, SYSTEM_ROLE_KEYS } from '@school-erp/contracts';
 import { nextDocumentNumber } from '../src/lib/prisma.js';
+import { DEFAULT_ROLE_PERMISSION_PREFIXES, formatSystemRoleName, seedDefaultRolesForSchool } from '../src/lib/rbacSeed.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
@@ -99,30 +100,9 @@ export async function bootstrapStandalone() {
       data: { schoolId: school.id, userId: user.id },
     });
 
-    const createdRoles: Record<string, string> = {};
-    for (const roleKey of SYSTEM_ROLE_KEYS) {
-      if (roleKey === 'super_admin') continue;
-      const role = await tx.role.create({
-        data: {
-          schoolId: school.id,
-          key: roleKey,
-          name: roleKey.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-          isSystem: true,
-        },
-      });
-      createdRoles[roleKey] = role.id;
-    }
+    const schoolAdminRoleId = await seedDefaultRolesForSchool(tx, school.id, allPermissions);
 
-    const schoolAdminRoleId = createdRoles['school_admin'];
     if (schoolAdminRoleId) {
-      await tx.rolePermission.createMany({
-        data: allPermissions.map((p) => ({
-          roleId: schoolAdminRoleId,
-          schoolId: school.id,
-          permissionId: p.id,
-        })),
-      });
-
       await tx.userRole.create({
         data: {
           schoolMembershipId: membership.id,
@@ -153,16 +133,15 @@ const DEMO_USERS: Array<{
   email: string;
   fullName: string;
   isPlatformAdmin?: boolean;
-  permissionPrefixes: string[];
 }> = [
-  { roleKey: 'super_admin', email: 'superadmin@school.local', fullName: 'Platform Superadmin', isPlatformAdmin: true, permissionPrefixes: [] },
-  { roleKey: 'teacher', email: 'teacher@school.local', fullName: 'Demo Teacher', permissionPrefixes: ['students.view', 'academic.view', 'attendance.', 'timetable.view', 'exams.', 'homework.'] },
-  { roleKey: 'parent', email: 'parent@school.local', fullName: 'Demo Parent', permissionPrefixes: ['students.view', 'attendance.view', 'timetable.view', 'exams.view', 'homework.view', 'fees.view', 'communications.view'] },
-  { roleKey: 'student', email: 'student@school.local', fullName: 'Demo Student', permissionPrefixes: ['academic.view', 'attendance.view', 'timetable.view', 'exams.view', 'homework.view', 'library.view'] },
-  { roleKey: 'accountant', email: 'accountant@school.local', fullName: 'Demo Accountant', permissionPrefixes: ['students.view', 'fees.', 'accounting.', 'reports.view'] },
-  { roleKey: 'librarian', email: 'librarian@school.local', fullName: 'Demo Librarian', permissionPrefixes: ['students.view', 'library.'] },
-  { roleKey: 'driver', email: 'driver@school.local', fullName: 'Demo Driver', permissionPrefixes: ['transport.'] },
-  { roleKey: 'hostel_warden', email: 'warden@school.local', fullName: 'Demo Hostel Warden', permissionPrefixes: ['students.view', 'hostel.'] },
+  { roleKey: 'super_admin', email: 'superadmin@school.local', fullName: 'Platform Superadmin', isPlatformAdmin: true },
+  { roleKey: 'teacher', email: 'teacher@school.local', fullName: 'Demo Teacher' },
+  { roleKey: 'parent', email: 'parent@school.local', fullName: 'Demo Parent' },
+  { roleKey: 'student', email: 'student@school.local', fullName: 'Demo Student' },
+  { roleKey: 'accountant', email: 'accountant@school.local', fullName: 'Demo Accountant' },
+  { roleKey: 'librarian', email: 'librarian@school.local', fullName: 'Demo Librarian' },
+  { roleKey: 'driver', email: 'driver@school.local', fullName: 'Demo Driver' },
+  { roleKey: 'hostel_warden', email: 'warden@school.local', fullName: 'Demo Hostel Warden' },
 ];
 
 export async function seedDemoRoleUsers() {
@@ -215,15 +194,19 @@ export async function seedDemoRoleUsers() {
         data: {
           schoolId: school.id,
           key: roleKey,
-          name: roleKey.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+          name: formatSystemRoleName(roleKey),
           isSystem: true,
         },
       });
     }
 
-    if (spec.permissionPrefixes.length > 0) {
+    const prefixes =
+      roleKey !== 'super_admin' && roleKey !== 'school_admin'
+        ? DEFAULT_ROLE_PERMISSION_PREFIXES[roleKey]
+        : [];
+    if (prefixes.length > 0) {
       const matching = allPermissions.filter((p) =>
-        spec.permissionPrefixes.some((prefix) => p.code.startsWith(prefix)),
+        prefixes.some((prefix) => p.code.startsWith(prefix)),
       );
       if (matching.length > 0) {
         await prisma.rolePermission.createMany({
@@ -497,9 +480,94 @@ export async function seedDemoShowcaseData() {
   console.log(`Seeded showcase content for school (${school.slug}).`);
 }
 
+const DEFAULT_SAAS_PLANS = [
+  {
+    code: 'FREE',
+    name: 'Free',
+    maxStudents: 100,
+    maxStaff: 5,
+    priceMonthlyInr: 0,
+    enabledModulesJson: ['students', 'staff', 'academic', 'attendance', 'reports'],
+  },
+  {
+    code: 'BASIC',
+    name: 'Basic',
+    maxStudents: 500,
+    maxStaff: 25,
+    priceMonthlyInr: 999,
+    enabledModulesJson: ['students', 'staff', 'academic', 'attendance', 'timetable', 'homework', 'fees', 'communications', 'reports'],
+  },
+  {
+    code: 'STANDARD',
+    name: 'Standard',
+    maxStudents: 1500,
+    maxStaff: 75,
+    priceMonthlyInr: 2499,
+    enabledModulesJson: [
+      'students', 'staff', 'academic', 'attendance', 'timetable', 'exams',
+      'homework', 'fees', 'accounting', 'library', 'transport', 'communications', 'reports', 'imports',
+    ],
+  },
+  {
+    code: 'PREMIUM',
+    name: 'Premium',
+    maxStudents: 5000,
+    maxStaff: 500,
+    priceMonthlyInr: 4999,
+    enabledModulesJson: [...CONFIGURABLE_MODULE_KEYS],
+  },
+];
+
+export async function seedDefaultPlans() {
+  for (const plan of DEFAULT_SAAS_PLANS) {
+    await prisma.subscriptionPlan.upsert({
+      where: { code: plan.code },
+      update: {},
+      create: plan,
+    });
+  }
+}
+
+export async function backfillEmptySystemRolePermissions() {
+  const [allPermissions, emptyRoles] = await Promise.all([
+    prisma.permission.findMany({ select: { id: true, code: true } }),
+    prisma.role.findMany({
+      where: {
+        isSystem: true,
+        deletedAt: null,
+        rolePermissions: { none: {} },
+      },
+      select: { id: true, schoolId: true, key: true },
+    }),
+  ]);
+  if (emptyRoles.length === 0 || allPermissions.length === 0) return;
+
+  for (const role of emptyRoles) {
+    if (role.key === 'super_admin') continue;
+    const matching =
+      role.key === 'school_admin'
+        ? allPermissions
+        : role.key in DEFAULT_ROLE_PERMISSION_PREFIXES
+          ? allPermissions.filter((p) =>
+              DEFAULT_ROLE_PERMISSION_PREFIXES[role.key as keyof typeof DEFAULT_ROLE_PERMISSION_PREFIXES].some((prefix) =>
+                p.code.startsWith(prefix),
+              ),
+            )
+          : [];
+    if (matching.length > 0) {
+      await prisma.rolePermission.createMany({
+        data: matching.map((p) => ({ roleId: role.id, schoolId: role.schoolId, permissionId: p.id })),
+        skipDuplicates: true,
+      });
+    }
+  }
+}
+
 async function main() {
   await seedPermissions();
+  await seedDefaultPlans();
   await bootstrapStandalone();
+  await backfillEmptySystemRolePermissions();
   await seedDemoRoleUsers();
   await seedDemoShowcaseData();
 }

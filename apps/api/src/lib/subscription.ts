@@ -5,22 +5,74 @@ import { Errors } from './errors.js';
 
 type TxClient = Prisma.TransactionClient;
 
-/** Evaluates whether a school subscription blocks normal school operations in SaaS mode. */
+export const SAAS_GRACE_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type SubscriptionAccessMode = 'full' | 'read_only' | 'blocked';
+
+export interface SubscriptionState {
+  mode: SubscriptionAccessMode;
+  reason?: string;
+  graceEndsAt?: Date;
+}
+
+/** Evaluates whether a school subscription allows full, read-only (grace), or blocked access in SaaS mode. */
+export function getSubscriptionState(
+  subscription: { status: string; endsAt: Date | null } | null | undefined,
+  now = new Date(),
+): SubscriptionState {
+  if (env.APP_MODE !== 'saas' || !subscription) return { mode: 'full' };
+
+  if (subscription.status === 'cancelled') {
+    return {
+      mode: 'blocked',
+      reason: 'School subscription is cancelled. Please renew your plan to restore access.',
+    };
+  }
+
+  const graceEndsAt = subscription.endsAt
+    ? new Date(subscription.endsAt.getTime() + SAAS_GRACE_DAYS * DAY_MS)
+    : undefined;
+
+  if (subscription.status === 'past_due') {
+    if (!graceEndsAt || now <= graceEndsAt) {
+      return {
+        mode: 'read_only',
+        reason: 'School subscription is past due (read-only grace period). Please complete payment to restore write access.',
+        graceEndsAt,
+      };
+    }
+    return {
+      mode: 'blocked',
+      reason: 'School subscription is past due. Please complete payment to restore access.',
+      graceEndsAt,
+    };
+  }
+
+  if (subscription.endsAt && subscription.endsAt <= now) {
+    if (graceEndsAt && now <= graceEndsAt) {
+      return {
+        mode: 'read_only',
+        reason: `School subscription has expired (read-only grace period until ${graceEndsAt.toISOString().slice(0, 10)}). Please renew your plan to restore write access.`,
+        graceEndsAt,
+      };
+    }
+    return {
+      mode: 'blocked',
+      reason: 'School subscription has expired. Please renew your plan to restore access.',
+      graceEndsAt,
+    };
+  }
+
+  return { mode: 'full' };
+}
+
+/** Evaluates whether a school subscription blocks or restricts normal school operations in SaaS mode. */
 export function getSubscriptionBlockReason(
   subscription: { status: string; endsAt: Date | null } | null | undefined,
   now = new Date(),
 ): string | undefined {
-  if (env.APP_MODE !== 'saas' || !subscription) return undefined;
-  if (subscription.status === 'past_due') {
-    return 'School subscription is past due. Please complete payment to restore access.';
-  }
-  if (subscription.status === 'cancelled') {
-    return 'School subscription is cancelled. Please renew your plan to restore access.';
-  }
-  if (subscription.endsAt && subscription.endsAt <= now) {
-    return 'School subscription has expired. Please renew your plan to restore access.';
-  }
-  return undefined;
+  return getSubscriptionState(subscription, now).reason;
 }
 
 /** Syncs school_modules rows to match the plan's enabled_modules_json array. */
@@ -60,8 +112,8 @@ export async function assertSchoolQuota(
   });
   if (!sub) return;
 
-  const blockReason = getSubscriptionBlockReason(sub);
-  if (blockReason) throw Errors.forbidden(blockReason);
+  const subState = getSubscriptionState(sub);
+  if (subState.mode !== 'full' && subState.reason) throw Errors.forbidden(subState.reason);
 
   const currentCount =
     resource === 'students'
