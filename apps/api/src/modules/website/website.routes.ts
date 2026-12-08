@@ -49,7 +49,7 @@ function assertSameOriginIfPresent(req: Request) {
   const origin = req.header('origin');
   if (!origin) return;
   const hostOrigin = `${req.protocol}://${req.get('host')}`;
-  if (origin !== env.APP_ORIGIN && origin !== hostOrigin) {
+  if (!env.APP_ORIGINS.includes(origin) && origin !== hostOrigin) {
     throw Errors.forbidden('Invalid request origin');
   }
 }

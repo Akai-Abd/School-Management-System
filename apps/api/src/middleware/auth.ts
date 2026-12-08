@@ -162,7 +162,7 @@ export function requireCsrf(req: Request, _res: Response, next: NextFunction) {
   }
 
   const origin = req.header('origin');
-  if (origin && origin !== env.APP_ORIGIN) {
+  if (origin && !env.APP_ORIGINS.includes(origin)) {
     return next(Errors.forbidden('Invalid request origin'));
   }
 

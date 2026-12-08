@@ -28,6 +28,19 @@ describe('Phase 0 foundation security & configuration', () => {
     ).toThrow();
   });
 
+  it('should parse comma-separated APP_ORIGIN values and reject invalid ones', () => {
+    const parsed = loadEnv({
+      APP_ORIGIN: 'https://akaischool.eu.cc/, https://akai-school.demo.workers.dev ',
+    });
+    expect(parsed.APP_ORIGIN).toBe('https://akaischool.eu.cc');
+    expect(parsed.APP_ORIGINS).toEqual([
+      'https://akaischool.eu.cc',
+      'https://akai-school.demo.workers.dev',
+    ]);
+    expect(() => loadEnv({ APP_ORIGIN: 'not-a-url' })).toThrow();
+    expect(() => loadEnv({ APP_ORIGIN: '' })).toThrow();
+  });
+
   it('should accept PNG/PDF magic bytes and reject SVG/HTML payloads', () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
     const pdf = Buffer.from('%PDF-1.7\n');
@@ -76,13 +89,27 @@ describe('Phase 0 foundation security & configuration', () => {
     const reqValid = {
       method: 'POST',
       auth: { csrfToken: 'expected-token' },
-      header: (name: string) => (name === 'x-csrf-token' ? 'expected-token' : undefined),
+      header: (name: string) =>
+        name === 'x-csrf-token' ? 'expected-token' : name === 'origin' ? env.APP_ORIGINS[0] : undefined,
     } as never;
     let passedErr: unknown;
     requireCsrf(reqValid, {} as never, (err) => {
       passedErr = err;
     });
     expect(passedErr).toBeUndefined();
+
+    const reqBadOrigin = {
+      method: 'POST',
+      auth: { csrfToken: 'expected-token' },
+      header: (name: string) =>
+        name === 'x-csrf-token' ? 'expected-token' : name === 'origin' ? 'https://evil.example' : undefined,
+    } as never;
+    let originErr: unknown;
+    requireCsrf(reqBadOrigin, {} as never, (err) => {
+      originErr = err;
+    });
+    expect((originErr as { statusCode: number; message: string }).statusCode).toBe(403);
+    expect((originErr as { message: string }).message).toBe('Invalid request origin');
   });
 
   it('should block missing school context, missing permission, and standalone platform routes', () => {
