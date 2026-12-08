@@ -106,6 +106,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
+export function formatRoleLabel(role: string): string {
+  if (role === 'driver') return 'Transportation';
+  if (role === 'school_admin') return 'School Administrator';
+  return role.replace(/_/g, ' ');
+}
+
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');

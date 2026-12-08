@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { dispatchNotificationSchema, sendMessageSchema } from '@school-erp/contracts';
 import { Errors } from '../../lib/errors.js';
+import { logger } from '../../lib/logger.js';
 import { prisma } from '../../lib/prisma.js';
 import { enqueueNotificationDelivery } from '../../lib/queue.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
@@ -11,17 +12,25 @@ notificationsRouter.use(requireAuth, requireSchoolContext, requireModule('commun
 
 notificationsRouter.get('/', async (req, res, next) => {
   try {
-    const [items, deliveries] = await Promise.all([
-      req.tenantPrisma!.notification.findMany({
-        where: { userId: req.auth!.userId },
-        orderBy: { createdAt: 'desc' },
-        take: 50,
-      }),
-      req.tenantPrisma!.notificationDelivery.findMany({
-        orderBy: { updatedAt: 'desc' },
-        take: 30,
-      }),
-    ]);
+    const canViewAllDeliveries =
+      req.auth!.roles.includes('school_admin') || req.auth!.permissions.has('communications.view');
+    const items = await req.tenantPrisma!.notification.findMany({
+      where: { userId: req.auth!.userId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    const deliveries = canViewAllDeliveries
+      ? await req.tenantPrisma!.notificationDelivery.findMany({
+          orderBy: { updatedAt: 'desc' },
+          take: 30,
+        })
+      : items.length > 0
+        ? await req.tenantPrisma!.notificationDelivery.findMany({
+            where: { notificationId: { in: items.map((i) => i.id) } },
+            orderBy: { updatedAt: 'desc' },
+            take: 30,
+          })
+        : [];
     res.json({ items, deliveries });
   } catch (err) {
     next(err);
@@ -44,14 +53,22 @@ notificationsRouter.post('/dispatch', requireCsrf, requirePermission('communicat
           data: { schoolId, notificationId: notif.id, channel, recipient: userId, status: 'queued' },
         });
         // Non-blocking queue dispatch: failed external queue never destroys in-app notification (M15-AC2)
-        await enqueueNotificationDelivery({
-          schoolId,
-          deliveryId: delivery.id,
-          channel,
-          recipient: userId,
-          title,
-          body,
-        }).catch(() => undefined);
+        try {
+          await enqueueNotificationDelivery({
+            schoolId,
+            deliveryId: delivery.id,
+            channel,
+            recipient: userId,
+            title,
+            body,
+          });
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          logger.warn({ deliveryId: delivery.id, channel, err: reason }, 'Failed to enqueue notification delivery');
+          await prisma.notificationDelivery
+            .update({ where: { id: delivery.id }, data: { status: 'failed', lastError: reason } })
+            .catch(() => undefined);
+        }
         created.push({ notificationId: notif.id, deliveryId: delivery.id, recipient: userId });
       } else {
         created.push({ notificationId: notif.id, recipient: userId });

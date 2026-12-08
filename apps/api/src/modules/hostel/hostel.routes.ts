@@ -70,10 +70,12 @@ hostelRouter.post('/rooms', requireCsrf, requirePermission('hostel.create'), val
     if (req.body.bedCodes.length > req.body.capacity) {
       throw Errors.badRequest('Number of beds cannot exceed room capacity');
     }
+    const hostel = await req.tenantPrisma!.hostel.findFirst({ where: { id: req.body.hostelId } });
+    if (!hostel) throw Errors.notFound('Hostel not found');
     const created = await prisma.hostelRoom.create({
       data: {
         schoolId,
-        hostelId: req.body.hostelId,
+        hostelId: hostel.id,
         roomNumber: req.body.roomNumber,
         capacity: req.body.capacity,
         beds: {
@@ -91,18 +93,29 @@ hostelRouter.post('/rooms', requireCsrf, requirePermission('hostel.create'), val
 hostelRouter.post('/allocations', requireCsrf, requirePermission('hostel.create'), validateBody(allocateHostelBedSchema), async (req, res, next) => {
   try {
     const schoolId = req.auth!.activeSchoolId!;
+    const student = await req.tenantPrisma!.student.findFirst({
+      where: { id: req.body.studentId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!student) throw Errors.notFound('Student not found');
+
     const allocation = await prisma.$transaction(async (tx) => {
-      const [bed, existingStudentAlloc] = await Promise.all([
-        tx.hostelBed.findFirst({ where: { id: req.body.bedId, schoolId } }),
-        tx.hostelAllocation.findFirst({ where: { schoolId, studentId: req.body.studentId, vacatedAt: null } }),
-      ]);
+      const [bed] = await tx.$queryRaw<Array<{ id: string; is_occupied: boolean }>>`
+        SELECT id, is_occupied FROM hostel_beds
+        WHERE id = ${req.body.bedId}::uuid AND school_id = ${schoolId}::uuid
+        FOR UPDATE
+      `;
       if (!bed) throw Errors.notFound('Bed not found');
-      if (bed.isOccupied) throw Errors.conflict('Bed is already occupied');
+      if (bed.is_occupied) throw Errors.conflict('Bed is already occupied');
+
+      const existingStudentAlloc = await tx.hostelAllocation.findFirst({
+        where: { schoolId, studentId: student.id, vacatedAt: null },
+      });
       if (existingStudentAlloc) throw Errors.conflict('Student already holds an active hostel allocation');
 
       await tx.hostelBed.update({ where: { id: bed.id }, data: { isOccupied: true } });
       return tx.hostelAllocation.create({
-        data: { schoolId, studentId: req.body.studentId, bedId: bed.id },
+        data: { schoolId, studentId: student.id, bedId: bed.id },
       });
     });
     res.status(201).json(allocation);

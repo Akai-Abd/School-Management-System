@@ -15,10 +15,11 @@ import {
 import type { Request } from 'express';
 import { env } from '../../config/env.js';
 import { recordAuditLog } from '../../lib/audit.js';
+import { Prisma } from '@prisma/client';
 import { Errors } from '../../lib/errors.js';
 import { notifyStudentGuardians } from '../../lib/messaging.js';
 import { buildReceiptPdf } from '../../lib/pdf.js';
-import { nextDocumentNumber, prisma } from '../../lib/prisma.js';
+import { nextDocumentNumber, prisma, withTenantTx } from '../../lib/prisma.js';
 import { resolveRecordScope } from '../../lib/scope.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
@@ -257,20 +258,29 @@ feesRouter.post('/payments', requireCsrf, requirePermission('fees.create'), vali
     const routeKey = 'POST:/api/v1/fees/payments';
     const requestHash = crypto.createHash('sha256').update(JSON.stringify(req.body)).digest('hex');
 
-    if (idempotencyKey) {
-      const existing = await prisma.idempotencyKey.findUnique({
-        where: { schoolId_key_route: { schoolId, key: idempotencyKey, route: routeKey } },
-      });
-      if (existing) {
-        if (existing.requestHash !== requestHash) {
-          throw Errors.conflict('Idempotency key reused with a different payload');
+    const txOutcome = await withTenantTx(schoolId, async (tx) => {
+      if (idempotencyKey) {
+        const existing = await tx.idempotencyKey.findUnique({
+          where: { schoolId_key_route: { schoolId, key: idempotencyKey, route: routeKey } },
+        });
+        if (existing) {
+          if (existing.requestHash !== requestHash) {
+            throw Errors.conflict('Idempotency key reused with a different payload');
+          }
+          return { statusCode: existing.statusCode, body: existing.responseJson };
         }
-        return res.status(existing.statusCode).json(existing.responseJson);
       }
-    }
 
-    const result = await prisma.$transaction(async (tx) => {
-      const invoiceIds = req.body.allocations.map((a: { invoiceId: string }) => a.invoiceId);
+      const invoiceIds = [...new Set(req.body.allocations.map((a: { invoiceId: string }) => a.invoiceId) as string[])].sort();
+      if (invoiceIds.length > 0) {
+        await tx.$queryRaw`
+          SELECT id FROM invoices
+          WHERE id IN (${Prisma.join(invoiceIds.map((id) => Prisma.sql`${id}::uuid`))})
+            AND school_id = ${schoolId}::uuid
+          ORDER BY id
+          FOR UPDATE
+        `;
+      }
       const invoices = invoiceIds.length
         ? await tx.invoice.findMany({ where: { id: { in: invoiceIds }, schoolId, studentId: req.body.studentId } })
         : [];
@@ -297,20 +307,26 @@ feesRouter.post('/payments', requireCsrf, requirePermission('fees.create'), vali
         },
       });
 
+      const paidByInvoice = new Map(invoices.map((i) => [i.id, Number(i.paidAmount)]));
       for (const alloc of req.body.allocations as Array<{ invoiceId: string; amount: number }>) {
         await tx.paymentAllocation.create({
           data: { schoolId, paymentId: payment.id, invoiceId: alloc.invoiceId, amount: alloc.amount },
         });
         const inv = invoices.find((i) => i.id === alloc.invoiceId)!;
-        const newPaid = Number(inv.paidAmount) + alloc.amount;
-        await tx.invoice.update({
-          where: { id: inv.id },
+        const newPaid = (paidByInvoice.get(inv.id) ?? Number(inv.paidAmount)) + alloc.amount;
+        paidByInvoice.set(inv.id, newPaid);
+        const updated = await tx.invoice.updateMany({
+          where: { id: inv.id, schoolId, version: inv.version },
           data: {
             paidAmount: newPaid,
             status: computeInvoiceStatus(Number(inv.totalAmount), Number(inv.discountAmount), newPaid),
             version: { increment: 1 },
           },
         });
+        if (updated.count === 0) {
+          throw Errors.conflict('Invoice was modified concurrently; please retry');
+        }
+        inv.version += 1;
       }
 
       if (creditRemainder > 0) {
@@ -351,10 +367,10 @@ feesRouter.post('/payments', requireCsrf, requirePermission('fees.create'), vali
         });
       }
 
-      return payment;
+      return { statusCode: 201, body: payment };
     });
 
-    return res.status(201).json(result);
+    return res.status(txOutcome.statusCode).json(txOutcome.body);
   } catch (err) {
     next(err);
   }
@@ -434,12 +450,31 @@ feesRouter.post('/payments/:id/bounce', requireCsrf, requirePermission('fees.upd
       throw Errors.badRequest('Only active cheque payments can be marked bounced');
     }
 
-    await prisma.$transaction(async (tx) => {
+    await withTenantTx(schoolId, async (tx) => {
+      const [lockedPayment] = await tx.$queryRaw<Array<{ id: string; instrument_status: string }>>`
+        SELECT id, instrument_status FROM payments
+        WHERE id = ${payment.id}::uuid AND school_id = ${schoolId}::uuid
+        FOR UPDATE
+      `;
+      if (!lockedPayment || lockedPayment.instrument_status === 'bounced') {
+        throw Errors.badRequest('Only active cheque payments can be marked bounced');
+      }
       await tx.payment.update({ where: { id: payment.id }, data: { instrumentStatus: 'bounced' } });
+
+      const allocInvoiceIds = [...new Set(payment.allocations.map((a) => a.invoiceId))].sort();
+      if (allocInvoiceIds.length > 0) {
+        await tx.$queryRaw`
+          SELECT id FROM invoices
+          WHERE id IN (${Prisma.join(allocInvoiceIds.map((id) => Prisma.sql`${id}::uuid`))})
+            AND school_id = ${schoolId}::uuid
+          ORDER BY id
+          FOR UPDATE
+        `;
+      }
 
       for (const alloc of payment.allocations) {
         await tx.paymentAllocation.update({ where: { id: alloc.id }, data: { isReversed: true } });
-        const inv = await tx.invoice.findUnique({ where: { id: alloc.invoiceId } });
+        const inv = await tx.invoice.findFirst({ where: { id: alloc.invoiceId, schoolId } });
         if (inv) {
           const nextPaid = Math.max(0, Number(inv.paidAmount) - Number(alloc.amount));
           await tx.invoice.update({
@@ -811,22 +846,31 @@ feesRouter.post('/invoices/:id/verify-online', requireCsrf, validateBody(verifyF
     );
     if (!isValid) throw Errors.unauthorized('Invalid online payment signature');
 
-    const existing = await req.tenantPrisma!.payment.findFirst({
-      where: { referenceNo: req.body.razorpayPaymentId },
-    });
-    if (existing) {
-      return res.json({ payment: existing, duplicate: true });
-    }
+    const outcome = await withTenantTx(schoolId, async (tx) => {
+      const existing = await tx.payment.findFirst({
+        where: { schoolId, referenceNo: req.body.razorpayPaymentId },
+      });
+      if (existing) {
+        return { payment: existing, duplicate: true as const };
+      }
 
-    const remaining = Math.max(0, Number(invoice.totalAmount) - Number(invoice.discountAmount) - Number(invoice.paidAmount));
-    if (remaining <= 0) throw Errors.badRequest('Invoice is already fully paid');
+      await tx.$queryRaw`
+        SELECT id FROM invoices WHERE id = ${invoice.id}::uuid AND school_id = ${schoolId}::uuid FOR UPDATE
+      `;
+      const lockedInvoice = await tx.invoice.findFirst({ where: { id: invoice.id, schoolId } });
+      if (!lockedInvoice) throw Errors.notFound('Invoice not found');
 
-    const payment = await prisma.$transaction(async (tx) => {
+      const remaining = Math.max(
+        0,
+        Number(lockedInvoice.totalAmount) - Number(lockedInvoice.discountAmount) - Number(lockedInvoice.paidAmount),
+      );
+      if (remaining <= 0) throw Errors.badRequest('Invoice is already fully paid');
+
       const receiptNumber = await nextDocumentNumber(tx, schoolId, 'receipt');
       const created = await tx.payment.create({
         data: {
           schoolId,
-          studentId: invoice.studentId,
+          studentId: lockedInvoice.studentId,
           receiptNumber,
           paymentDate: new Date(),
           amount: remaining,
@@ -837,14 +881,14 @@ feesRouter.post('/invoices/:id/verify-online', requireCsrf, validateBody(verifyF
         },
       });
       await tx.paymentAllocation.create({
-        data: { schoolId, paymentId: created.id, invoiceId: invoice.id, amount: remaining },
+        data: { schoolId, paymentId: created.id, invoiceId: lockedInvoice.id, amount: remaining },
       });
-      const newPaid = Number(invoice.paidAmount) + remaining;
+      const newPaid = Number(lockedInvoice.paidAmount) + remaining;
       await tx.invoice.update({
-        where: { id: invoice.id },
+        where: { id: lockedInvoice.id },
         data: {
           paidAmount: newPaid,
-          status: computeInvoiceStatus(Number(invoice.totalAmount), Number(invoice.discountAmount), newPaid),
+          status: computeInvoiceStatus(Number(lockedInvoice.totalAmount), Number(lockedInvoice.discountAmount), newPaid),
           version: { increment: 1 },
         },
       });
@@ -859,10 +903,10 @@ feesRouter.post('/invoices/:id/verify-online', requireCsrf, validateBody(verifyF
           actorUserId: req.auth!.userId,
         },
       });
-      return created;
+      return { payment: created, duplicate: false as const };
     });
 
-    res.status(201).json({ payment });
+    res.status(outcome.duplicate ? 200 : 201).json(outcome.duplicate ? outcome : { payment: outcome.payment });
   } catch (err) {
     next(err);
   }

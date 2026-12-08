@@ -30,7 +30,7 @@ export function AccountingPage() {
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
   const canCreateAccounting = hasPermission('accounting.create');
-  const canReverseAccounting = hasPermission('accounting.update') || hasPermission('accounting.manage');
+  const canReverseAccounting = hasPermission('accounting.update');
 
   const accountsQuery = useQuery({ queryKey: ['accounting', 'accounts'], queryFn: () => apiFetch<{ items: Account[] }>('/api/v1/accounting/accounts') });
   const journalsQuery = useQuery({ queryKey: ['accounting', 'journals'], queryFn: () => apiFetch<{ items: Journal[] }>('/api/v1/accounting/journals') });
@@ -51,6 +51,7 @@ export function AccountingPage() {
   const reverseJournal = useMutation({
     mutationFn: (id: string) => apiFetch(`/api/v1/accounting/journals/${id}/reverse`, { method: 'POST' }),
     onSuccess: async () => { setNotice('Reversal journal entry posted.'); await queryClient.invalidateQueries({ queryKey: ['accounting'] }); },
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Failed to reverse journal'),
   });
 
   if (accountsQuery.isLoading || statementsQuery.isLoading) return <LoadingState label="Loading accounting ledger..." />;
@@ -98,7 +99,10 @@ export function AccountingPage() {
       <div className="card border-0 shadow-sm p-3">
         <h2 className="h5 mb-3">Trial Balance</h2>
         {!(st?.trialBalance.length) ? (
-          <EmptyState title="No Accounts" description="Click 'Seed Default Accounts' to initialize the chart of accounts." />
+          <EmptyState
+            title="No Accounts"
+            description={canCreateAccounting ? "Click 'Seed Default Accounts' to initialize the chart of accounts." : 'No chart of accounts configured.'}
+          />
         ) : (
           <div className="table-responsive">
             <table className="table table-sm mb-0">

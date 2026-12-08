@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ApiClientError, apiFetch } from '../../api/client';
-import { useAuth } from '../../context/AuthContext';
+import { formatRoleLabel, useAuth } from '../../context/AuthContext';
 import { EmptyState, ErrorState } from '../../components/States';
 import { StudentPortalPanel, type PortalStudent } from './StudentPortalPanel';
 
@@ -195,7 +195,7 @@ export function DashboardPage() {
   const m = summaryQuery.data?.metrics;
   const fmt = new Intl.NumberFormat();
   const roleLabel =
-    activeMembership?.roles.map((r) => r.replace(/_/g, ' ')).join(', ') || 'Super Admin';
+    activeMembership?.roles.map(formatRoleLabel).join(', ') || 'Super Admin';
 
   const quickActions = isPlatformMode
     ? [
@@ -314,10 +314,10 @@ export function DashboardPage() {
                     MFA Enabled
                   </span>
                 ) : (
-                  <Link to="/settings" className="text-white text-decoration-underline">
-                    <i className="bi bi-shield-exclamation me-1" aria-hidden="true" />
-                    Enable MFA
-                  </Link>
+                  <span className="badge-soft text-white-50">
+                    <i className="bi bi-shield me-1" aria-hidden="true" />
+                    MFA Off
+                  </span>
                 )}
               </>
             )}

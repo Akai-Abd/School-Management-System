@@ -347,9 +347,15 @@ transportRouter.delete('/assignments/:id', requireCsrf, requirePermission('trans
 transportRouter.get('/attendance', requirePermission('transport.view'), async (req, res, next) => {
   try {
     const routeId = typeof req.query.routeId === 'string' ? req.query.routeId : undefined;
-    const rawDate = typeof req.query.date === 'string' ? req.query.date : new Date().toISOString().slice(0, 10);
+    const rawDate = req.query.date === undefined ? new Date().toISOString().slice(0, 10) : String(req.query.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      throw Errors.badRequest('Invalid date format; expected YYYY-MM-DD');
+    }
     const direction = req.query.direction === 'drop' ? 'drop' : 'pickup';
     const travelDate = new Date(`${rawDate}T00:00:00.000Z`);
+    if (Number.isNaN(travelDate.getTime())) {
+      throw Errors.badRequest('Invalid travel date');
+    }
 
     const items = await req.tenantPrisma!.transportAttendance.findMany({
       where: {

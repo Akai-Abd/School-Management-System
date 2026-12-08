@@ -138,13 +138,21 @@ export function forTenant(schoolId: string) {
             scopedArgs.data = Array.isArray(data)
               ? data.map((row) => ({ ...(row as object), schoolId }))
               : { ...(data as object), schoolId };
-          } else if (
-            operation === 'findUnique' ||
-            operation === 'findUniqueOrThrow' ||
-            operation === 'update' ||
-            operation === 'delete'
-          ) {
-            // Force compound or post-check protection for single-record queries
+          } else if (operation === 'upsert') {
+            scopedArgs.where = { ...((scopedArgs.where as object) ?? {}), schoolId };
+            scopedArgs.create = { ...((scopedArgs.create as object) ?? {}), schoolId };
+          } else if (operation === 'update' || operation === 'delete') {
+            // Enforce tenant ownership in the SQL WHERE predicate before mutating.
+            scopedArgs.where = { ...((scopedArgs.where as object) ?? {}), schoolId };
+            try {
+              return await query(scopedArgs);
+            } catch (err) {
+              if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') {
+                throw Errors.notFound();
+              }
+              throw err;
+            }
+          } else if (operation === 'findUnique' || operation === 'findUniqueOrThrow') {
             const result = await query(scopedArgs);
             if (result && typeof result === 'object' && 'schoolId' in result && result.schoolId !== schoolId) {
               throw Errors.notFound();

@@ -7,13 +7,51 @@ export function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/** Strips dangerous tags, inline on* handlers (including slash-separated), and unsafe URIs (M17-AC6). */
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);?/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&colon;/gi, ':')
+    .replace(/&newline;/gi, '\n')
+    .replace(/&tab;/gi, '\t');
+}
+
+/** Strips dangerous tags, nested tag bypasses, event handlers, and unsafe URIs (M17-AC6). */
 export function sanitizeRichHtml(rawHtml: string): string {
-  return rawHtml
-    .replace(/<(script|iframe|object|embed|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<\/?(script|iframe|object|embed|style)\b[^>]*\/?>/gi, '')
-    .replace(/(?:^|[\s/])on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, ' ')
-    .replace(/(?:javascript|vbscript)\s*:|data\s*:\s*text\/html/gi, 'blocked:');
+  const dangerousBlockRe =
+    /<(script|iframe|object|embed|style|svg|math|form|template|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi;
+  const dangerousTagRe =
+    /<\/?(script|iframe|object|embed|style|svg|math|base|form|input|textarea|select|button|meta|link|template|noscript)\b[^>]*\/?>/gi;
+  const eventAttrRe = /(?:^|[\s/])on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+  const uriAttrRe =
+    /(\b(?:href|src|action|formaction|xlink:href)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+
+  let out = rawHtml;
+  let prev = '';
+  // Loop to fixed-point so nested tags like <scr<script></script>ipt> cannot survive.
+  while (out !== prev) {
+    prev = out;
+    out = out
+      .replace(dangerousBlockRe, '')
+      .replace(dangerousTagRe, '')
+      .replace(eventAttrRe, ' ');
+  }
+
+  out = out.replace(uriAttrRe, (_match, prefix: string, dq?: string, sq?: string, bare?: string) => {
+    const rawVal = dq ?? sq ?? bare ?? '';
+    const normalized = decodeHtmlEntities(rawVal).replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+    if (
+      normalized.startsWith('javascript:') ||
+      normalized.startsWith('vbscript:') ||
+      normalized.startsWith('data:text/html') ||
+      normalized.startsWith('data:image/svg')
+    ) {
+      return `${prefix}"#blocked"`;
+    }
+    return _match;
+  });
+
+  return out.replace(/(?:javascript|vbscript)\s*:|data\s*:\s*text\/html/gi, 'blocked:');
 }
 
 export interface PublicSiteRenderInput {

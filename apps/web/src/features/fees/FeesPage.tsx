@@ -448,7 +448,7 @@ export function FeesPage() {
       <div className="card border-0 shadow-sm p-3">
         <h2 className="h5 mb-3">Invoices</h2>
         {!invoices.length ? (
-          <EmptyState title="No Invoices" description="Generate an invoice above." />
+          <EmptyState title="No Invoices" description={canCreateFees ? 'Generate an invoice above.' : 'No invoices available.'} />
         ) : (
           <div className="table-responsive">
             <table className="table table-sm mb-0">
@@ -528,21 +528,23 @@ export function FeesPage() {
           <h2 className="h5 mb-3">Refund Requests (Maker-Checker)</h2>
           <div className="table-responsive">
             <table className="table table-sm mb-0">
-              <thead><tr><th>Amount</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+              <thead><tr><th>Amount</th><th>Reason</th><th>Status</th>{canApproveFees && <th>Action</th>}</tr></thead>
               <tbody>
                 {refundsQuery.data!.items.map((r) => (
                   <tr key={r.id}>
                     <td>{r.amount}</td>
                     <td>{r.reason}</td>
                     <td><span className="badge text-bg-secondary">{r.status}</span></td>
-                    <td>
-                      {canApproveFees && r.status === 'pending' && (
-                        <div className="d-flex gap-1">
-                          <button type="button" className="btn btn-sm btn-outline-success py-0" onClick={() => decideRefund.mutate({ id: r.id, decision: 'approved' })}>Approve</button>
-                          <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => decideRefund.mutate({ id: r.id, decision: 'rejected' })}>Reject</button>
-                        </div>
-                      )}
-                    </td>
+                    {canApproveFees && (
+                      <td>
+                        {r.status === 'pending' && (
+                          <div className="d-flex gap-1">
+                            <button type="button" className="btn btn-sm btn-outline-success py-0" onClick={() => decideRefund.mutate({ id: r.id, decision: 'approved' })}>Approve</button>
+                            <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => decideRefund.mutate({ id: r.id, decision: 'rejected' })}>Reject</button>
+                          </div>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

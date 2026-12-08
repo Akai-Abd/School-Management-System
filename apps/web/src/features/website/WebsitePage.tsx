@@ -44,8 +44,8 @@ export function WebsitePage() {
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
   const canViewAcademic = hasPermission('academic.view') && isModuleEnabled('academic');
-  const canUpdateWebsite = hasPermission('website.update') || hasPermission('website.manage');
-  const canPublishWebsite = hasPermission('website.publish') || canUpdateWebsite;
+  const canUpdateWebsite = hasPermission('website.update');
+  const canCreateWebsite = hasPermission('website.create');
   const canAdmitStudent = hasPermission('students.create');
 
   const webQuery = useQuery({
@@ -165,7 +165,7 @@ export function WebsitePage() {
         </form>
       )}
 
-      {canPublishWebsite && (
+      {canCreateWebsite && (
         <>
           <div className="row g-3">
             <div className="col-md-6">
@@ -245,7 +245,10 @@ export function WebsitePage() {
       <div className="card border-0 shadow-sm p-3">
         <h2 className="h5 mb-3">Website Pages</h2>
         {!(webQuery.data?.pages.length) ? (
-          <EmptyState title="No Custom Pages" description="Create and publish a page above." />
+          <EmptyState
+            title="No Custom Pages"
+            description={canCreateWebsite ? 'Create and publish a page above.' : 'No custom pages published yet.'}
+          />
         ) : (
           <div className="table-responsive">
             <table className="table table-sm mb-0">
@@ -361,6 +364,7 @@ export function WebsitePage() {
                         className="form-select form-select-sm"
                         style={{ width: 'auto' }}
                         value={inq.status}
+                        disabled={!canUpdateWebsite}
                         aria-label={`Status for ${inq.name}`}
                         onChange={(e) => updateInquiry.mutate({ id: inq.id, status: e.target.value })}
                       >

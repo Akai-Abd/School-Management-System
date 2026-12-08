@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env.js';
@@ -40,7 +41,7 @@ import { publicWebsiteRouter, websiteAdminRouter } from './modules/website/websi
 export function createApp() {
   const app = express();
 
-  app.set('trust proxy', 1);
+  app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
   app.use(attachRequestId);
   app.use(httpLogger);
   app.use(helmet());
@@ -54,6 +55,16 @@ export function createApp() {
   // Raw body required before express.json() for Razorpay HMAC webhook signature verification.
   app.post('/api/v1/billing/webhook', express.raw({ type: 'application/json', limit: '1mb' }), handleRazorpayWebhook);
   app.use(express.json({ limit: '1mb' }));
+  app.use(
+    '/api/v1',
+    rateLimit({
+      windowMs: 60 * 1000,
+      max: env.NODE_ENV === 'test' ? 10_000 : 300,
+      standardHeaders: true,
+      legacyHeaders: false,
+      skip: (req) => req.path.startsWith('/billing/webhook'),
+    }),
+  );
 
   app.get('/healthz', (_req, res) => {
     res.json({ status: 'ok', mode: env.APP_MODE });

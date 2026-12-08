@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { formatRoleLabel, useAuth } from '../context/AuthContext';
 import { ThemeToggle } from './ThemeToggle';
 
 interface NavItem {
@@ -240,7 +240,7 @@ export function AppLayout() {
               <span className="avatar avatar-sm">{initials}</span>
               <div className="profile-meta">
                 <strong>{session?.user.fullName}</strong>
-                <span>{activeMembership?.roles[0] ?? (isSaasAdmin ? 'Super Admin' : 'User')}</span>
+                <span className="text-capitalize">{activeMembership?.roles[0] ? formatRoleLabel(activeMembership.roles[0]) : (isSaasAdmin ? 'Super Admin' : 'User')}</span>
               </div>
             </div>
 

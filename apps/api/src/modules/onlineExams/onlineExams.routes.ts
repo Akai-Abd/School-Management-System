@@ -8,6 +8,7 @@ import {
 } from '@school-erp/contracts';
 import { Errors } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
+import { resolveRecordScope } from '../../lib/scope.js';
 import { requireAuth, requireCsrf, requireModule, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
 
@@ -33,7 +34,7 @@ export function autoGradeObjectiveAnswer(
 export const onlineExamsRouter = Router();
 onlineExamsRouter.use(requireAuth, requireSchoolContext, requireModule('online_exams'));
 
-onlineExamsRouter.get('/banks', requirePermission('exams.view'), async (req, res, next) => {
+onlineExamsRouter.get('/banks', requirePermission('exams.create'), async (req, res, next) => {
   try {
     const items = await req.tenantPrisma!.questionBank.findMany({
       include: { questions: { include: { options: true } } },
@@ -83,8 +84,14 @@ onlineExamsRouter.post('/banks/:bankId/questions', requireCsrf, requirePermissio
 
 onlineExamsRouter.get('/', requirePermission('exams.view'), async (req, res, next) => {
   try {
+    const scope = await resolveRecordScope(req);
     const items = await req.tenantPrisma!.onlineExam.findMany({
-      include: { questions: true, attempts: true },
+      include: {
+        questions: { select: { id: true, questionId: true, sortOrder: true } },
+        attempts: scope.isRestricted
+          ? { where: { studentId: { in: [...scope.readableStudentIds] } } }
+          : true,
+      },
       orderBy: { startsAt: 'desc' },
     });
     res.json({ items });
@@ -183,8 +190,21 @@ onlineExamsRouter.put('/attempts/:attemptId/answers', requireCsrf, validateBody(
     const schoolId = req.auth!.activeSchoolId!;
     const attemptId = req.params.attemptId;
     if (!attemptId) throw Errors.badRequest('Attempt ID is required');
-    const attempt = await req.tenantPrisma!.examAttempt.findFirst({ where: { id: attemptId } });
+    const student = await req.tenantPrisma!.student.findFirst({
+      where: { userId: req.auth!.userId, deletedAt: null },
+      select: { id: true },
+    });
+    const attempt = await req.tenantPrisma!.examAttempt.findFirst({
+      where: { id: attemptId },
+      include: { onlineExam: { include: { questions: { select: { questionId: true } } } } },
+    });
     if (!attempt) throw Errors.notFound('Exam attempt not found');
+    if (!student || attempt.studentId !== student.id) {
+      throw Errors.forbidden('You can only save answers for your own exam attempt');
+    }
+    if (!attempt.onlineExam.questions.some((q) => q.questionId === req.body.questionId)) {
+      throw Errors.badRequest('Question does not belong to this exam');
+    }
     if (attempt.status !== 'in_progress') throw Errors.forbidden('Submitted attempts cannot be modified');
     if (isAttemptExpired(attempt.expiresAt)) throw Errors.forbidden('Exam attempt time has expired');
 
@@ -209,6 +229,10 @@ onlineExamsRouter.post('/attempts/:attemptId/submit', requireCsrf, async (req, r
   try {
     const attemptId = req.params.attemptId;
     if (!attemptId) throw Errors.badRequest('Attempt ID is required');
+    const student = await req.tenantPrisma!.student.findFirst({
+      where: { userId: req.auth!.userId, deletedAt: null },
+      select: { id: true },
+    });
     const attempt = await req.tenantPrisma!.examAttempt.findFirst({
       where: { id: attemptId },
       include: {
@@ -217,6 +241,9 @@ onlineExamsRouter.post('/attempts/:attemptId/submit', requireCsrf, async (req, r
       },
     });
     if (!attempt) throw Errors.notFound('Attempt not found');
+    if (!student || attempt.studentId !== student.id) {
+      throw Errors.forbidden('You can only submit your own exam attempt');
+    }
     if (attempt.status !== 'in_progress') throw Errors.badRequest('Attempt already submitted');
 
     let totalScore = 0;

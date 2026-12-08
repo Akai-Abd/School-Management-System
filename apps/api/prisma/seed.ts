@@ -140,7 +140,7 @@ const DEMO_USERS: Array<{
   { roleKey: 'student', email: 'student@school.local', fullName: 'Demo Student' },
   { roleKey: 'accountant', email: 'accountant@school.local', fullName: 'Demo Accountant' },
   { roleKey: 'librarian', email: 'librarian@school.local', fullName: 'Demo Librarian' },
-  { roleKey: 'driver', email: 'driver@school.local', fullName: 'Demo Driver' },
+  { roleKey: 'driver', email: 'driver@school.local', fullName: 'Demo Transportation' },
   { roleKey: 'hostel_warden', email: 'warden@school.local', fullName: 'Demo Hostel Warden' },
 ];
 
@@ -167,8 +167,14 @@ export async function seedDemoRoleUsers() {
           isPlatformAdmin: Boolean(spec.isPlatformAdmin),
         },
       });
-    } else if (spec.isPlatformAdmin && !user.isPlatformAdmin) {
-      user = await prisma.user.update({ where: { id: user.id }, data: { isPlatformAdmin: true } });
+    } else if ((spec.isPlatformAdmin && !user.isPlatformAdmin) || (spec.roleKey === 'driver' && user.fullName === 'Demo Driver')) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          ...(spec.isPlatformAdmin && !user.isPlatformAdmin ? { isPlatformAdmin: true } : {}),
+          ...(spec.roleKey === 'driver' && user.fullName === 'Demo Driver' ? { fullName: spec.fullName } : {}),
+        },
+      });
     }
 
     // Superadmin operates at platform scope without a standing school_admin membership (PRD §4.1).

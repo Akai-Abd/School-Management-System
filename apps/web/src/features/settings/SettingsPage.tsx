@@ -116,6 +116,10 @@ export function SettingsPage() {
   const [waResult, setWaResult] = useState<WhatsappRequestResult | null>(null);
   const [deactCodeOut, setDeactCodeOut] = useState<string | null>(null);
 
+  const canUpdateSettings = hasPermission('schools.update');
+  const canManageSchool = hasPermission('schools.manage');
+  const canExportSchool = hasPermission('schools.export');
+
   const settingsQuery = useQuery({
     queryKey: ['settings'],
     queryFn: () => apiFetch<SettingsResponse>('/api/v1/settings'),
@@ -125,7 +129,7 @@ export function SettingsPage() {
   const rolesQuery = useQuery({
     queryKey: ['roles'],
     queryFn: () => apiFetch<{ items: RoleItem[] }>('/api/v1/roles'),
-    enabled: tab === 'roles' || tab === 'users',
+    enabled: (tab === 'roles' || (tab === 'users' && hasPermission('users.create'))) && hasPermission('roles.view'),
   });
 
   const usersQuery = useQuery({
@@ -235,6 +239,7 @@ export function SettingsPage() {
       await queryClient.invalidateQueries({ queryKey: ['settings'] });
       await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
     },
+    onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Failed to update module'),
   });
 
   const sendInvite = useMutation({
@@ -268,7 +273,7 @@ export function SettingsPage() {
     <div>
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h1 className="h3 mb-0">School Settings & Administration</h1>
-        {school && (
+        {school && canExportSchool && (
           <a href="/api/v1/settings/export.json" className="btn btn-sm btn-outline-secondary">
             Export Full School Package
           </a>
@@ -333,6 +338,7 @@ export function SettingsPage() {
           className="card border-0 shadow-sm p-4"
           onSubmit={(e) => {
             e.preventDefault();
+            if (!canUpdateSettings) return;
             const fd = new FormData(e.currentTarget);
             updateSettings.mutate({
               name: String(fd.get('name') ?? ''),
@@ -343,49 +349,51 @@ export function SettingsPage() {
             });
           }}
         >
-          <div className="row g-3">
-            <div className="col-md-6">
-              <label className="form-label" htmlFor="schoolName">School Name</label>
-              <input id="schoolName" name="name" className="form-control" defaultValue={school.name} required />
-            </div>
-            <div className="col-md-3">
-              <label className="form-label" htmlFor="timezone">Timezone</label>
-              <input id="timezone" name="timezone" className="form-control" defaultValue={school.timezone} required />
-            </div>
-            <div className="col-md-3">
-              <label className="form-label" htmlFor="currency">Currency</label>
-              <input id="currency" name="currency" className="form-control" defaultValue={school.currency} maxLength={3} required />
-            </div>
-            <div className="col-md-4">
-              <label className="form-label" htmlFor="dateFormat">Date Format</label>
-              <select id="dateFormat" name="dateFormat" className="form-select" defaultValue={settings.dateFormat}>
-                <option value="DD/MM/YYYY">DD/MM/YYYY</option>
-                <option value="MM/DD/YYYY">MM/DD/YYYY</option>
-                <option value="YYYY-MM-DD">YYYY-MM-DD</option>
-              </select>
-            </div>
-            <div className="col-md-8 d-flex align-items-end">
-              <div className="form-check">
-                <input
-                  id="studentFeeViewEnabled"
-                  name="studentFeeViewEnabled"
-                  type="checkbox"
-                  className="form-check-input"
-                  defaultChecked={settings.studentFeeViewEnabled}
-                />
-                <label className="form-check-label" htmlFor="studentFeeViewEnabled">
-                  Allow students to view fee information (PRD D11)
-                </label>
+          <fieldset disabled={!canUpdateSettings}>
+            <div className="row g-3">
+              <div className="col-md-6">
+                <label className="form-label" htmlFor="schoolName">School Name</label>
+                <input id="schoolName" name="name" className="form-control" defaultValue={school.name} required />
+              </div>
+              <div className="col-md-3">
+                <label className="form-label" htmlFor="timezone">Timezone</label>
+                <input id="timezone" name="timezone" className="form-control" defaultValue={school.timezone} required />
+              </div>
+              <div className="col-md-3">
+                <label className="form-label" htmlFor="currency">Currency</label>
+                <input id="currency" name="currency" className="form-control" defaultValue={school.currency} maxLength={3} required />
+              </div>
+              <div className="col-md-4">
+                <label className="form-label" htmlFor="dateFormat">Date Format</label>
+                <select id="dateFormat" name="dateFormat" className="form-select" defaultValue={settings.dateFormat}>
+                  <option value="DD/MM/YYYY">DD/MM/YYYY</option>
+                  <option value="MM/DD/YYYY">MM/DD/YYYY</option>
+                  <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+                </select>
+              </div>
+              <div className="col-md-8 d-flex align-items-end">
+                <div className="form-check">
+                  <input
+                    id="studentFeeViewEnabled"
+                    name="studentFeeViewEnabled"
+                    type="checkbox"
+                    className="form-check-input"
+                    defaultChecked={settings.studentFeeViewEnabled}
+                  />
+                  <label className="form-check-label" htmlFor="studentFeeViewEnabled">
+                    Allow students to view fee information (PRD D11)
+                  </label>
+                </div>
               </div>
             </div>
-          </div>
-          {hasPermission('schools.update') && (
-            <div className="mt-4">
-              <button type="submit" className="btn btn-primary" disabled={updateSettings.isPending}>
-                {updateSettings.isPending ? 'Saving...' : 'Save Settings'}
-              </button>
-            </div>
-          )}
+            {canUpdateSettings && (
+              <div className="mt-4">
+                <button type="submit" className="btn btn-primary" disabled={updateSettings.isPending}>
+                  {updateSettings.isPending ? 'Saving...' : 'Save Settings'}
+                </button>
+              </div>
+            )}
+          </fieldset>
         </form>
       )}
 
@@ -402,7 +410,7 @@ export function SettingsPage() {
                     className="form-check-input"
                     aria-label={`Toggle ${m.moduleKey}`}
                     checked={m.isEnabled}
-                    disabled={!hasPermission('schools.manage') || toggleModule.isPending}
+                    disabled={!canManageSchool || toggleModule.isPending}
                     onChange={(e) =>
                       toggleModule.mutate([{ moduleKey: m.moduleKey, isEnabled: e.target.checked }])
                     }
@@ -441,7 +449,9 @@ export function SettingsPage() {
 
       {tab === 'roles' && (
         <div className="card border-0 shadow-sm p-4">
-          {rolesQuery.isLoading ? (
+          {!hasPermission('roles.view') ? (
+            <EmptyState title="Access Restricted" description="Requires roles.view permission." />
+          ) : rolesQuery.isLoading ? (
             <LoadingState label="Loading roles..." />
           ) : (
             <div className="table-responsive">
@@ -626,8 +636,9 @@ export function SettingsPage() {
                 </div>
               </div>
 
-              <div className="card border-0 shadow-sm p-4">
-                <h2 className="h6 mb-2">Activate License Code</h2>
+              {canManageSchool && (
+                <div className="card border-0 shadow-sm p-4">
+                  <h2 className="h6 mb-2">Activate License Code</h2>
                 <p className="small text-muted mb-3">
                   Received a signed License Code via WhatsApp? Paste it below to unlock your selected plan and modules immediately.
                 </p>
@@ -680,7 +691,8 @@ export function SettingsPage() {
                     </button>
                   </div>
                 )}
-              </div>
+                </div>
+              )}
 
               {billingQuery.data.plans.length > 0 && (
                 <div className="card border-0 shadow-sm p-4">
@@ -771,29 +783,31 @@ export function SettingsPage() {
                                 Up to {p.maxStudents} students · {p.maxStaff} staff · {p.enabledModulesJson.length} modules
                               </div>
                             </div>
-                            <div className="d-grid gap-2 mt-2">
-                              {isPaid && (
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-success"
-                                  disabled={requestWhatsapp.isPending}
-                                  onClick={() => requestWhatsapp.mutate(p.id)}
-                                >
-                                  <i className="bi bi-whatsapp me-1" aria-hidden="true" />
-                                  Pay via WhatsApp
-                                </button>
-                              )}
-                              {(!isPaid || billingQuery.data.razorpayConfigured) && billingQuery.data.appMode === 'saas' && (
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-outline-primary"
-                                  disabled={isCurrent || startCheckout.isPending}
-                                  onClick={() => startCheckout.mutate(p.id)}
-                                >
-                                  {isCurrent ? 'Current Active Plan' : isPaid ? 'Subscribe via Razorpay' : 'Activate Free Plan'}
-                                </button>
-                              )}
-                            </div>
+                            {canManageSchool && (
+                              <div className="d-grid gap-2 mt-2">
+                                {isPaid && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-success"
+                                    disabled={requestWhatsapp.isPending}
+                                    onClick={() => requestWhatsapp.mutate(p.id)}
+                                  >
+                                    <i className="bi bi-whatsapp me-1" aria-hidden="true" />
+                                    Pay via WhatsApp
+                                  </button>
+                                )}
+                                {(!isPaid || billingQuery.data.razorpayConfigured) && billingQuery.data.appMode === 'saas' && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-primary"
+                                    disabled={isCurrent || startCheckout.isPending}
+                                    onClick={() => startCheckout.mutate(p.id)}
+                                  >
+                                    {isCurrent ? 'Current Active Plan' : isPaid ? 'Subscribe via Razorpay' : 'Activate Free Plan'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       );

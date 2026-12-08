@@ -43,6 +43,7 @@ export function ExamsPage() {
       setNotice('Exam results published.');
       await queryClient.invalidateQueries({ queryKey: ['exams'] });
     },
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Failed to publish exam'),
   });
 
   if (examsQuery.isLoading) return <LoadingState label="Loading examinations..." />;
@@ -50,7 +51,7 @@ export function ExamsPage() {
 
   const exams = examsQuery.data?.items ?? [];
   const canCreateExam = hasPermission('exams.create');
-  const canPublishExam = hasPermission('exams.publish') || hasPermission('exams.update');
+  const canPublishExam = hasPermission('exams.publish');
 
   return (
     <div className="d-flex flex-column gap-4">

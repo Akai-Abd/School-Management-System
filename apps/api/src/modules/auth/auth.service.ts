@@ -59,10 +59,58 @@ export async function buildAuthMe(
     throw Errors.unauthorized();
   }
 
+  const activeGrantSchool =
+    activeSchoolId &&
+    user.isPlatformAdmin &&
+    !user.memberships.some((m) => m.schoolId === activeSchoolId)
+      ? await prisma.supportAccessGrant.findFirst({
+          where: {
+            schoolId: activeSchoolId,
+            platformUserId: userId,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+            school: { status: 'active', deletedAt: null },
+          },
+          include: { school: { include: { modules: true, subscription: true } } },
+        })
+      : null;
+
   const activeSub = activeSchoolId
-    ? user.memberships.find((m) => m.schoolId === activeSchoolId)?.school.subscription
+    ? (user.memberships.find((m) => m.schoolId === activeSchoolId)?.school.subscription ??
+        activeGrantSchool?.school.subscription)
     : undefined;
   const subState = getSubscriptionState(activeSub);
+
+  const memberships = user.memberships.map((m) => {
+    const roles: string[] = [];
+    const perms = new Set<string>();
+    for (const ur of m.userRoles) {
+      if (ur.role.deletedAt !== null) continue;
+      roles.push(ur.role.key);
+      for (const rp of ur.role.rolePermissions) {
+        perms.add(rp.permission.code);
+      }
+    }
+    return {
+      schoolId: m.schoolId,
+      schoolName: m.school.name,
+      schoolSlug: m.school.slug,
+      roles,
+      permissions: [...perms],
+      enabledModules: resolveEnabledModules(m.school.modules),
+    };
+  });
+
+  if (activeGrantSchool) {
+    memberships.push({
+      schoolId: activeGrantSchool.school.id,
+      schoolName: activeGrantSchool.school.name,
+      schoolSlug: activeGrantSchool.school.slug,
+      roles: ['school_admin'],
+      permissions: [],
+      enabledModules: resolveEnabledModules(activeGrantSchool.school.modules),
+    });
+  }
 
   return {
     user: {
@@ -73,25 +121,7 @@ export async function buildAuthMe(
       mfaEnabled: user.mfaMethods.length > 0,
     },
     activeSchoolId,
-    memberships: user.memberships.map((m) => {
-      const roles: string[] = [];
-      const perms = new Set<string>();
-      for (const ur of m.userRoles) {
-        if (ur.role.deletedAt !== null) continue;
-        roles.push(ur.role.key);
-        for (const rp of ur.role.rolePermissions) {
-          perms.add(rp.permission.code);
-        }
-      }
-      return {
-        schoolId: m.schoolId,
-        schoolName: m.school.name,
-        schoolSlug: m.school.slug,
-        roles,
-        permissions: [...perms],
-        enabledModules: resolveEnabledModules(m.school.modules),
-      };
-    }),
+    memberships,
     csrfToken,
     appMode: env.APP_MODE,
     ...(subState.mode !== 'full'
@@ -205,6 +235,9 @@ export async function loginWithPassword(
     }
     if (input.totpCode) {
       if (!verifyTotpCode(activeMfa.secret, input.totpCode)) {
+        await prisma.loginAttempt.create({
+          data: { email: input.email, ipAddress: meta.ipAddress, succeeded: false },
+        });
         throw Errors.unauthorized('Invalid authenticator code');
       }
     } else if (input.recoveryCode) {
@@ -212,7 +245,12 @@ export async function loginWithPassword(
       const recovery = await prisma.mfaRecoveryCode.findFirst({
         where: { userId: user.id, codeHash, usedAt: null },
       });
-      if (!recovery) throw Errors.unauthorized('Invalid or already used recovery code');
+      if (!recovery) {
+        await prisma.loginAttempt.create({
+          data: { email: input.email, ipAddress: meta.ipAddress, succeeded: false },
+        });
+        throw Errors.unauthorized('Invalid or already used recovery code');
+      }
       await prisma.mfaRecoveryCode.update({ where: { id: recovery.id }, data: { usedAt: new Date() } });
     }
   }
@@ -323,7 +361,20 @@ export async function switchActiveSchool(
       },
     });
     if (!membership) {
-      throw Errors.forbidden('No active membership in target school');
+      const activeGrant = isPlatformAdmin
+        ? await prisma.supportAccessGrant.findFirst({
+            where: {
+              schoolId: targetSchoolId,
+              platformUserId: userId,
+              revokedAt: null,
+              expiresAt: { gt: new Date() },
+              school: { status: 'active', deletedAt: null },
+            },
+          })
+        : null;
+      if (!activeGrant) {
+        throw Errors.forbidden('No active membership or support grant in target school');
+      }
     }
   }
 

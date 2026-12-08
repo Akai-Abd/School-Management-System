@@ -18,13 +18,13 @@ export function resolvePostLoginPath(me: AuthMeResponse, quickRole?: DemoQuickSi
 
 const QUICK_ROLES: Array<{ role: DemoQuickSigninRole; label: string; icon: string }> = [
   { role: 'super_admin', label: 'Superadmin', icon: 'bi-shield-lock-fill' },
-  { role: 'school_admin', label: 'Admin', icon: 'bi-person-badge-fill' },
+  { role: 'school_admin', label: 'School Administrator', icon: 'bi-person-badge-fill' },
   { role: 'teacher', label: 'Teacher', icon: 'bi-easel-fill' },
   { role: 'parent', label: 'Parent', icon: 'bi-people-fill' },
   { role: 'student', label: 'Student', icon: 'bi-mortarboard-fill' },
   { role: 'accountant', label: 'Accountant', icon: 'bi-calculator-fill' },
   { role: 'librarian', label: 'Librarian', icon: 'bi-book-half' },
-  { role: 'driver', label: 'Driver', icon: 'bi-bus-front-fill' },
+  { role: 'driver', label: 'Transportation', icon: 'bi-bus-front-fill' },
   { role: 'hostel_warden', label: 'Hostel', icon: 'bi-building' },
 ];
 

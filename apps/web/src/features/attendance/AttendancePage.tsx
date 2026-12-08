@@ -104,6 +104,7 @@ export function AttendancePage() {
       setNotice('Leave decision recorded.');
       await queryClient.invalidateQueries({ queryKey: ['attendance', 'leaves'] });
     },
+    onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Failed to review leave request'),
   });
 
   if (summaryQuery.isLoading || leavesQuery.isLoading || (canViewStudents && studentsQuery.isLoading)) {
@@ -114,7 +115,8 @@ export function AttendancePage() {
   const students = (studentsQuery.data?.items ?? []).filter(
     (s) => !sectionId || s.enrollments.some((e) => e.section.id === sectionId),
   );
-  const summaryMap = new Map((summaryQuery.data?.items ?? []).map((s) => [s.studentId, s]));
+  const summaryItems = summaryQuery.data?.items ?? [];
+  const summaryMap = new Map(summaryItems.map((s) => [s.studentId, s]));
 
   return (
     <div className="d-flex flex-column gap-4">
@@ -154,57 +156,85 @@ export function AttendancePage() {
           </div>
         )}
 
-        {students.length === 0 ? (
+        {canViewStudents ? (
+          students.length === 0 ? (
+            <EmptyState
+              title={canCreateAttendance ? 'No Students' : 'No Attendance Summary'}
+              description={
+                canCreateAttendance
+                  ? 'Enroll students in a section to record attendance.'
+                  : 'Attendance records will appear here once marked.'
+              }
+            />
+          ) : (
+            <div className="table-responsive">
+              <table className="table table-sm mb-0">
+                <thead>
+                  <tr>
+                    <th>Admission #</th>
+                    <th>Student</th>
+                    <th>Attendance %</th>
+                    {canCreateAttendance && <th>Quick Action</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {students.map((s) => {
+                    const stat = summaryMap.get(s.id);
+                    return (
+                      <tr key={s.id}>
+                        <td><code>{s.admissionNumber}</code></td>
+                        <td>{s.firstName} {s.lastName}</td>
+                        <td>{stat ? `${stat.percentage}% (${stat.presentDays}/${stat.totalDays})` : '—'}</td>
+                        {canCreateAttendance && (
+                          <td className="d-flex gap-1">
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-outline-success btn-sm py-0"
+                              disabled={!yearId || !sectionId}
+                              onClick={() => markBulk.mutate([{ studentId: s.id, status: 'present' }])}
+                            >
+                              Present
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-outline-danger btn-sm py-0"
+                              disabled={!yearId || !sectionId}
+                              onClick={() => markBulk.mutate([{ studentId: s.id, status: 'absent' }])}
+                            >
+                              Absent
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : summaryItems.length === 0 ? (
           <EmptyState
-            title={canCreateAttendance ? 'No Students' : 'No Attendance Summary'}
-            description={
-              canCreateAttendance
-                ? 'Enroll students in a section to record attendance.'
-                : 'Attendance records will appear here once marked.'
-            }
+            title="No Attendance Summary"
+            description="Attendance records will appear here once marked."
           />
         ) : (
           <div className="table-responsive">
             <table className="table table-sm mb-0">
               <thead>
                 <tr>
-                  <th>Admission #</th>
                   <th>Student</th>
+                  <th>Present / Total</th>
                   <th>Attendance %</th>
-                  {canCreateAttendance && <th>Quick Action</th>}
                 </tr>
               </thead>
               <tbody>
-                {students.map((s) => {
-                  const stat = summaryMap.get(s.id);
-                  return (
-                    <tr key={s.id}>
-                      <td><code>{s.admissionNumber}</code></td>
-                      <td>{s.firstName} {s.lastName}</td>
-                      <td>{stat ? `${stat.percentage}% (${stat.presentDays}/${stat.totalDays})` : '—'}</td>
-                      {canCreateAttendance && (
-                        <td className="d-flex gap-1">
-                          <button
-                            type="button"
-                            className="btn btn-xs btn-outline-success btn-sm py-0"
-                            disabled={!yearId || !sectionId}
-                            onClick={() => markBulk.mutate([{ studentId: s.id, status: 'present' }])}
-                          >
-                            Present
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-xs btn-outline-danger btn-sm py-0"
-                            disabled={!yearId || !sectionId}
-                            onClick={() => markBulk.mutate([{ studentId: s.id, status: 'absent' }])}
-                          >
-                            Absent
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
+                {summaryItems.map((stat) => (
+                  <tr key={stat.studentId}>
+                    <td><code>{stat.studentId.slice(0, 8)}</code></td>
+                    <td>{stat.presentDays} / {stat.totalDays}</td>
+                    <td>{stat.percentage}%</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

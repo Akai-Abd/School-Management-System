@@ -188,7 +188,7 @@ export function StaffPage() {
       <div className="card border-0 shadow-sm p-3">
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
           <h2 className="h5 mb-0">Payroll &amp; Salary Structures</h2>
-          {(hasPermission('staff.update') || hasPermission('staff.manage')) && (
+          {hasPermission('staff.update') && (
             <div className="d-flex gap-2 align-items-center">
               <input
                 type="month"
@@ -208,7 +208,7 @@ export function StaffPage() {
           )}
         </div>
 
-        {(hasPermission('staff.update') || hasPermission('staff.manage')) && (
+        {hasPermission('staff.update') && (
           <form
             className="row g-2 align-items-center mb-3"
             onSubmit={(e) => {

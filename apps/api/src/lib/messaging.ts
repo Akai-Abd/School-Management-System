@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { env, type AppEnv } from '../config/env.js';
+import { logger } from './logger.js';
 import { prisma } from './prisma.js';
 import { enqueueNotificationDelivery, type NotificationDeliveryJob } from './queue.js';
 
@@ -143,15 +144,26 @@ export async function notifyStudentGuardians(input: {
           status: 'queued',
         },
       });
-      await enqueueNotificationDelivery({
-        schoolId: input.schoolId,
-        deliveryId: delivery.id,
-        channel: input.channel,
-        recipient: target,
-        title,
-        body,
-      }).catch(() => undefined);
-      deliveriesQueued += 1;
+      try {
+        await enqueueNotificationDelivery({
+          schoolId: input.schoolId,
+          deliveryId: delivery.id,
+          channel: input.channel,
+          recipient: target,
+          title,
+          body,
+        });
+        deliveriesQueued += 1;
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        logger.warn({ deliveryId: delivery.id, channel: input.channel, err: reason }, 'Failed to enqueue notification delivery');
+        await prisma.notificationDelivery
+          .update({
+            where: { id: delivery.id },
+            data: { status: 'failed', lastError: reason },
+          })
+          .catch(() => undefined);
+      }
     }
   }
 

@@ -94,8 +94,26 @@ libraryRouter.get('/issues', requirePermission('library.view'), async (req, res,
 libraryRouter.post('/issues', requireCsrf, requirePermission('library.create'), validateBody(issueBookSchema), async (req, res, next) => {
   try {
     const schoolId = req.auth!.activeSchoolId!;
+    if (req.body.borrowerType === 'student') {
+      const student = await req.tenantPrisma!.student.findFirst({
+        where: { id: req.body.studentId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!student) throw Errors.notFound('Student not found');
+    } else if (req.body.borrowerType === 'staff') {
+      const staff = await req.tenantPrisma!.staff.findFirst({
+        where: { id: req.body.staffId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!staff) throw Errors.notFound('Staff member not found');
+    }
+
     const issue = await prisma.$transaction(async (tx) => {
-      const copy = await tx.bookCopy.findFirst({ where: { id: req.body.copyId, schoolId } });
+      const [copy] = await tx.$queryRaw<Array<{ id: string; status: string }>>`
+        SELECT id, status FROM book_copies
+        WHERE id = ${req.body.copyId}::uuid AND school_id = ${schoolId}::uuid
+        FOR UPDATE
+      `;
       if (!copy) throw Errors.notFound('Book copy not found');
       if (copy.status !== 'available') throw Errors.conflict('Book copy is not available for issue');
 
@@ -124,23 +142,27 @@ libraryRouter.post('/issues/:id/return', requireCsrf, requirePermission('library
     const issueId = req.params.id;
     if (!issueId) throw Errors.badRequest('Issue ID is required');
 
-    const issue = await req.tenantPrisma!.bookIssue.findFirst({ where: { id: issueId } });
-    if (!issue) throw Errors.notFound('Book issue not found');
-    if (issue.returnedAt) throw Errors.badRequest('Book has already been returned');
-
     const returnedAt = new Date();
-    const fineAmount = calculateOverdueFine(issue.dueDate, returnedAt);
+    const { fineAmount } = await prisma.$transaction(async (tx) => {
+      const [locked] = await tx.$queryRaw<Array<{ id: string; copy_id: string; due_date: Date; returned_at: Date | null }>>`
+        SELECT id, copy_id, due_date, returned_at FROM book_issues
+        WHERE id = ${issueId}::uuid AND school_id = ${schoolId}::uuid
+        FOR UPDATE
+      `;
+      if (!locked) throw Errors.notFound('Book issue not found');
+      if (locked.returned_at) throw Errors.badRequest('Book has already been returned');
 
-    await prisma.$transaction([
-      prisma.bookIssue.update({
-        where: { id: issue.id },
-        data: { returnedAt, fineAmount, finePaid: fineAmount === 0 },
-      }),
-      prisma.bookCopy.update({
-        where: { id: issue.copyId },
+      const fine = calculateOverdueFine(locked.due_date, returnedAt);
+      await tx.bookIssue.update({
+        where: { id: locked.id },
+        data: { returnedAt, fineAmount: fine, finePaid: fine === 0 },
+      });
+      await tx.bookCopy.update({
+        where: { id: locked.copy_id },
         data: { status: 'available' },
-      }),
-    ]);
+      });
+      return { fineAmount: fine };
+    });
 
     if (fineAmount > 0) {
       await recordAuditLog({
@@ -148,7 +170,7 @@ libraryRouter.post('/issues/:id/return', requireCsrf, requirePermission('library
         actorUserId: req.auth!.userId,
         action: 'library.fine_assessed',
         entityType: 'book_issue',
-        entityId: issue.id,
+        entityId: issueId,
         metadata: { fineAmount },
         ipAddress: req.ip,
         requestId: req.requestId,

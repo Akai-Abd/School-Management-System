@@ -11,6 +11,8 @@ import {
 } from '@school-erp/contracts';
 import { env } from '../../config/env.js';
 import { Errors } from '../../lib/errors.js';
+import { logger } from '../../lib/logger.js';
+import { deliverExternalNotification } from '../../lib/messaging.js';
 import { requireAuth, requireCsrf, SESSION_COOKIE_NAME } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
 import {
@@ -128,8 +130,21 @@ authRouter.post('/logout', requireAuth, requireCsrf, async (req, res, next) => {
 
 authRouter.post('/forgot-password', authRateLimiter, validateBody(forgotPasswordSchema), async (req, res, next) => {
   try {
-    // Email delivery integrates with the communications worker in Phase 4.
-    await createPasswordResetToken(req.body.email);
+    const rawToken = await createPasswordResetToken(req.body.email);
+    if (rawToken) {
+      const resetUrl = `${env.APP_ORIGIN}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      await deliverExternalNotification({
+        channel: 'email',
+        recipient: req.body.email,
+        title: 'School ERP Password Reset',
+        body: `Reset your password (valid for 30 minutes): ${resetUrl}`,
+      }).catch((err) => {
+        logger.warn(
+          { err: err instanceof Error ? err.message : String(err), requestId: req.requestId },
+          'Password reset email delivery skipped or failed',
+        );
+      });
+    }
     res.json({ message: 'If the account exists, a password reset link has been sent.' });
   } catch (err) {
     next(err);

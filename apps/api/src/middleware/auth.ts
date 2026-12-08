@@ -88,29 +88,47 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
         },
       });
 
-      if (
-        !membership ||
-        membership.status !== 'active' ||
-        membership.school.status !== 'active' ||
-        membership.school.deletedAt !== null
-      ) {
-        return next(Errors.forbidden('No active membership for selected school'));
-      }
+      if (membership && membership.status === 'active' && membership.school.status === 'active' && membership.school.deletedAt === null) {
+        const subState = getSubscriptionState(membership.school.subscription);
+        subscriptionAccessMode = subState.mode;
+        subscriptionBlockedReason = subState.reason;
 
-      const subState = getSubscriptionState(membership.school.subscription);
-      subscriptionAccessMode = subState.mode;
-      subscriptionBlockedReason = subState.reason;
-
-      for (const modKey of resolveEnabledModules(membership.school.modules)) {
-        enabledModules.add(modKey);
-      }
-
-      for (const ur of membership.userRoles) {
-        if (ur.role.deletedAt !== null) continue;
-        roles.push(ur.role.key);
-        for (const rp of ur.role.rolePermissions) {
-          permissions.add(rp.permission.code);
+        for (const modKey of resolveEnabledModules(membership.school.modules)) {
+          enabledModules.add(modKey);
         }
+
+        for (const ur of membership.userRoles) {
+          if (ur.role.deletedAt !== null) continue;
+          roles.push(ur.role.key);
+          for (const rp of ur.role.rolePermissions) {
+            permissions.add(rp.permission.code);
+          }
+        }
+      } else {
+        const supportGrant = session.user.isPlatformAdmin
+          ? await prisma.supportAccessGrant.findFirst({
+              where: {
+                schoolId: session.activeSchoolId,
+                platformUserId: session.userId,
+                revokedAt: null,
+                expiresAt: { gt: new Date() },
+                school: { status: 'active', deletedAt: null },
+              },
+              include: { school: { include: { modules: true, subscription: true } } },
+            })
+          : null;
+
+        if (!supportGrant) {
+          return next(Errors.forbidden('No active membership for selected school'));
+        }
+
+        const subState = getSubscriptionState(supportGrant.school.subscription);
+        subscriptionAccessMode = subState.mode;
+        subscriptionBlockedReason = subState.reason;
+        for (const modKey of resolveEnabledModules(supportGrant.school.modules)) {
+          enabledModules.add(modKey);
+        }
+        roles.push('school_admin');
       }
     }
 

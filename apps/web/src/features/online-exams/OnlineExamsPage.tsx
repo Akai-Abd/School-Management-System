@@ -9,7 +9,13 @@ export function OnlineExamsPage() {
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
 
-  const banksQuery = useQuery({ queryKey: ['online-exams', 'banks'], queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; questions: Array<{ id: string }> }> }>('/api/v1/online-exams/banks') });
+  const canCreateExam = hasPermission('exams.create');
+
+  const banksQuery = useQuery({
+    queryKey: ['online-exams', 'banks'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; questions: Array<{ id: string }> }> }>('/api/v1/online-exams/banks'),
+    enabled: canCreateExam,
+  });
   const examsQuery = useQuery({ queryKey: ['online-exams'], queryFn: () => apiFetch<{ items: Array<{ id: string; title: string; durationMinutes: number; startsAt: string; endsAt: string; attempts: Array<{ id: string }> }> }>('/api/v1/online-exams') });
   const subjectsQuery = useQuery({
     queryKey: ['academic', 'subjects'],
@@ -23,10 +29,8 @@ export function OnlineExamsPage() {
     onError: (e) => setNotice(e instanceof ApiClientError ? e.message : 'Failed to create bank'),
   });
 
-  if (banksQuery.isLoading || examsQuery.isLoading) return <LoadingState label="Loading online examinations..." />;
-  if (banksQuery.isError || examsQuery.isError) return <ErrorState message="Could not load online exams." />;
-
-  const canCreateExam = hasPermission('exams.create');
+  if ((canCreateExam && banksQuery.isLoading) || examsQuery.isLoading) return <LoadingState label="Loading online examinations..." />;
+  if ((canCreateExam && banksQuery.isError) || examsQuery.isError) return <ErrorState message="Could not load online exams." />;
 
   return (
     <div className="d-flex flex-column gap-4">
@@ -55,7 +59,9 @@ export function OnlineExamsPage() {
       )}
 
       <div className="card border-0 shadow-sm p-3">
-        <h2 className="h5 mb-3">Question Banks ({banksQuery.data?.items.length ?? 0}) & Scheduled Online Exams</h2>
+        <h2 className="h5 mb-3">
+          {canCreateExam ? `Question Banks (${banksQuery.data?.items.length ?? 0}) & ` : ''}Scheduled Online Exams
+        </h2>
         {!(examsQuery.data?.items.length) ? (
           <EmptyState
             title="No Online Exams Scheduled"

@@ -32,6 +32,10 @@ const envSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((v) => v === 'true'),
+    ENABLE_EMBEDDED_WORKER: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
     STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
     LOCAL_STORAGE_DIR: z.string().min(1).default('./storage'),
     MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(100).default(10),

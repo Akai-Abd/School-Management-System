@@ -3,6 +3,10 @@ import { Router } from 'express';
 import { recordAuditLog } from '../../lib/audit.js';
 import { requireAuth, requirePermission, requireSchoolContext } from '../../middleware/auth.js';
 
+export function escapeSpreadsheetCell(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
 export const reportsRouter = Router();
 reportsRouter.use(requireAuth, requireSchoolContext);
 
@@ -38,14 +42,14 @@ reportsRouter.get('/students.xlsx', requirePermission('students.view'), async (r
       const enr = s.enrollments[0];
       const g = s.guardians[0]?.guardian;
       sheet.addRow({
-        admissionNumber: s.admissionNumber,
-        firstName: s.firstName,
-        lastName: s.lastName,
-        className: enr?.schoolClass.name ?? '',
-        sectionName: enr?.section.name ?? '',
-        guardian: g?.fullName ?? '',
-        phone: g?.phone ?? '',
-        status: s.status,
+        admissionNumber: escapeSpreadsheetCell(s.admissionNumber),
+        firstName: escapeSpreadsheetCell(s.firstName),
+        lastName: escapeSpreadsheetCell(s.lastName),
+        className: escapeSpreadsheetCell(enr?.schoolClass.name ?? ''),
+        sectionName: escapeSpreadsheetCell(enr?.section.name ?? ''),
+        guardian: escapeSpreadsheetCell(g?.fullName ?? ''),
+        phone: escapeSpreadsheetCell(g?.phone ?? ''),
+        status: escapeSpreadsheetCell(s.status),
       });
     }
 

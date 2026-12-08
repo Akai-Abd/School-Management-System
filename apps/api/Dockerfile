@@ -15,6 +15,9 @@ ENV NODE_ENV=production
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages/contracts ./packages/contracts
 COPY --from=builder /app/apps/api ./apps/api
+RUN mkdir -p /app/apps/api/storage && chown -R node:node /app/apps/api/storage
 WORKDIR /app/apps/api
+USER node
 EXPOSE 4000
-CMD ["node", "dist/server.js"]
+HEALTHCHECK --interval=15s --timeout=5s --retries=5 CMD wget -qO- http://127.0.0.1:4000/healthz || exit 1
+CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && exec node dist/server.js"]
