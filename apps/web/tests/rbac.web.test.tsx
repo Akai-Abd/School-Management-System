@@ -163,7 +163,10 @@ describe('RBAC UI gating', () => {
   it('should gate StaffPage create/edit forms on staff.create and staff.update', () => {
     const qc = new QueryClient();
     qc.setQueryData(['staff', ''], { items: [], total: 0 });
-    qc.setQueryData(['staff', 'catalogs'], { departments: [], designations: [] });
+    qc.setQueryData(['staff', 'catalogs'], {
+      departments: [{ id: 'd1', name: 'Science' }],
+      designations: [{ id: 'g1', name: 'Driver' }],
+    });
     qc.setQueryData(['staff', 'assignments'], { classTeachers: [], teacherAssignments: [] });
     qc.setQueryData(['academic', 'years'], { items: [] });
     qc.setQueryData(['academic', 'classes'], { items: [] });
@@ -174,6 +177,7 @@ describe('RBAC UI gating', () => {
     authState.permissions = new Set(['staff.view', 'academic.view']);
     const viewerHtml = renderWithQuery(qc, <StaffPage />);
     expect(viewerHtml).not.toContain('Register Employee / Teacher');
+    expect(viewerHtml).not.toContain('Delete department Science');
     expect(viewerHtml).toContain('Teacher Class &amp; Subject Assignments');
 
     authState.permissions = new Set(['staff.view', 'staff.create', 'staff.update', 'academic.view']);
@@ -181,6 +185,8 @@ describe('RBAC UI gating', () => {
     expect(adminHtml).toContain('Register Employee / Teacher');
     expect(adminHtml).toContain('Assign Class Teacher');
     expect(adminHtml).toContain('+ Dept');
+    expect(adminHtml).toContain('Delete department Science');
+    expect(adminHtml).toContain('Delete designation Driver');
   });
 
   it('should show driver-scoped TransportPage controls without transport.create', () => {

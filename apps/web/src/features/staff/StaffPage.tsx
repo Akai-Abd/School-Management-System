@@ -181,6 +181,18 @@ export function StaffPage() {
     onError: onErr('Failed to add designation'),
   });
 
+  const deleteDepartment = useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/v1/staff/departments/${id}`, { method: 'DELETE' }),
+    onSuccess: async () => { setNotice('Department removed.'); await invalidateStaff(); },
+    onError: onErr('Failed to remove department'),
+  });
+
+  const deleteDesignation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/v1/staff/designations/${id}`, { method: 'DELETE' }),
+    onSuccess: async () => { setNotice('Designation removed.'); await invalidateStaff(); },
+    onError: onErr('Failed to remove designation'),
+  });
+
   const assignClassTeacher = useMutation({
     mutationFn: (body: { academicYearId: string; sectionId: string; staffId: string }) =>
       apiFetch('/api/v1/staff/class-teachers', { method: 'POST', body: JSON.stringify({ ...body, isPrimary: true }) }),
@@ -344,38 +356,70 @@ export function StaffPage() {
           </form>
 
           <div className="row g-2 mt-3 pt-2 border-top">
-            <div className="col-md-6 d-flex gap-2">
-              <input
-                className="form-control form-control-sm"
-                placeholder="New department (e.g. Transport, Science)"
-                value={deptName}
-                onChange={(e) => setDeptName(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-secondary text-nowrap"
-                disabled={deptName.trim().length < 2 || addDepartment.isPending}
-                onClick={() => addDepartment.mutate(deptName.trim())}
-              >
-                + Dept
-              </button>
-            </div>
-            <div className="col-md-6 d-flex gap-2">
-              <input
-                className="form-control form-control-sm"
-                placeholder="New designation (e.g. Driver, Senior Teacher)"
-                value={desigName}
-                onChange={(e) => setDesigName(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-secondary text-nowrap"
-                disabled={desigName.trim().length < 2 || addDesignation.isPending}
-                onClick={() => addDesignation.mutate(desigName.trim())}
-              >
-                + Desig
-              </button>
-            </div>
+            {[
+              {
+                key: 'dept',
+                placeholder: 'New department (e.g. Transport, Science)',
+                value: deptName,
+                onChange: setDeptName,
+                addLabel: '+ Dept',
+                isAdding: addDepartment.isPending,
+                onAdd: () => addDepartment.mutate(deptName.trim()),
+                items: departments,
+                kindLabel: 'department',
+                isDeleting: deleteDepartment.isPending,
+                onDelete: (id: string) => deleteDepartment.mutate(id),
+              },
+              {
+                key: 'desig',
+                placeholder: 'New designation (e.g. Driver, Senior Teacher)',
+                value: desigName,
+                onChange: setDesigName,
+                addLabel: '+ Desig',
+                isAdding: addDesignation.isPending,
+                onAdd: () => addDesignation.mutate(desigName.trim()),
+                items: designations,
+                kindLabel: 'designation',
+                isDeleting: deleteDesignation.isPending,
+                onDelete: (id: string) => deleteDesignation.mutate(id),
+              },
+            ].map((catalog) => (
+              <div key={catalog.key} className="col-md-6 d-flex flex-column gap-2">
+                <div className="d-flex gap-2">
+                  <input
+                    className="form-control form-control-sm"
+                    placeholder={catalog.placeholder}
+                    value={catalog.value}
+                    onChange={(e) => catalog.onChange(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary text-nowrap"
+                    disabled={catalog.value.trim().length < 2 || catalog.isAdding}
+                    onClick={catalog.onAdd}
+                  >
+                    {catalog.addLabel}
+                  </button>
+                </div>
+                {catalog.items.length > 0 && (
+                  <div className="d-flex flex-wrap gap-1">
+                    {catalog.items.map((item) => (
+                      <span key={item.id} className="badge text-bg-light border d-inline-flex align-items-center gap-1 py-1 px-2 fw-normal">
+                        <span>{item.name}</span>
+                        <button
+                          type="button"
+                          className="btn-close"
+                          style={{ fontSize: '0.55rem' }}
+                          aria-label={`Delete ${catalog.kindLabel} ${item.name}`}
+                          disabled={catalog.isDeleting}
+                          onClick={() => catalog.onDelete(item.id)}
+                        />
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}

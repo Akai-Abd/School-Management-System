@@ -139,6 +139,8 @@ describe('Phase 4 library, transport, hostel, and communications', () => {
       await prisma.teacherProfile.deleteMany({ where: { schoolId } });
       await prisma.staffEmploymentHistory.deleteMany({ where: { schoolId } });
       await prisma.staff.deleteMany({ where: { schoolId } });
+      await prisma.department.deleteMany({ where: { schoolId } });
+      await prisma.designation.deleteMany({ where: { schoolId } });
       await prisma.documentSequence.deleteMany({ where: { schoolId } });
       await prisma.school.deleteMany({ where: { id: schoolId } });
       await prisma.user.deleteMany({ where: { id: { in: allUsers } } });
@@ -491,5 +493,55 @@ describe('Phase 4 library, transport, hostel, and communications', () => {
     expect(updatedTeacher?.phone).toBe('9899990000');
     expect(updatedTeacher?.teacherProfile?.specialization).toBe('Applied Physics');
     expect(updatedTeacher?.teacherProfile?.experienceYears).toBe(4);
+
+    // Department & designation soft-delete: blocks while assigned, deletes once unassigned
+    const deptRes = await request(app)
+      .post('/api/v1/staff/departments')
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({ name: 'Science Temp' });
+    expect(deptRes.status).toBe(201);
+    const desigRes = await request(app)
+      .post('/api/v1/staff/designations')
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({ name: 'Lab Assistant Temp' });
+    expect(desigRes.status).toBe(201);
+
+    const assignCatalog = await request(app)
+      .patch(`/api/v1/staff/${teacherStaffId}`)
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({ departmentId: deptRes.body.id, designationId: desigRes.body.id });
+    expect(assignCatalog.status).toBe(200);
+
+    const blockedDeptDel = await request(app)
+      .delete(`/api/v1/staff/departments/${deptRes.body.id}`)
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf);
+    expect(blockedDeptDel.status).toBe(409);
+
+    const unassignCatalog = await request(app)
+      .patch(`/api/v1/staff/${teacherStaffId}`)
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({ departmentId: null, designationId: null });
+    expect(unassignCatalog.status).toBe(200);
+
+    const okDeptDel = await request(app)
+      .delete(`/api/v1/staff/departments/${deptRes.body.id}`)
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf);
+    expect(okDeptDel.status).toBe(200);
+    const okDesigDel = await request(app)
+      .delete(`/api/v1/staff/designations/${desigRes.body.id}`)
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf);
+    expect(okDesigDel.status).toBe(200);
+
+    const catalogsAfter = await request(app).get('/api/v1/staff/catalogs').set('Cookie', adminCookie);
+    expect(catalogsAfter.status).toBe(200);
+    expect(catalogsAfter.body.departments.some((d: { id: string }) => d.id === deptRes.body.id)).toBe(false);
+    expect(catalogsAfter.body.designations.some((d: { id: string }) => d.id === desigRes.body.id)).toBe(false);
   });
 });

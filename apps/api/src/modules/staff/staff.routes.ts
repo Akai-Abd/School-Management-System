@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
+import { z } from 'zod';
 import {
   assignClassTeacherSchema,
   assignSubjectTeacherSchema,
@@ -47,6 +48,67 @@ staffRouter.post('/designations', requireCsrf, requirePermission('staff.create')
       data: { schoolId: req.auth!.activeSchoolId!, name: req.body.name },
     });
     res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+async function softDeleteStaffCatalog(req: Request, kind: 'department' | 'designation') {
+  const idParsed = z.string().uuid().safeParse(req.params.id);
+  if (!idParsed.success) {
+    throw Errors.badRequest(`Invalid ${kind} ID`);
+  }
+  const id = idParsed.data;
+  const tp = req.tenantPrisma!;
+  const label = kind === 'department' ? 'Department' : 'Designation';
+
+  const existing =
+    kind === 'department'
+      ? await tp.department.findFirst({ where: { id, deletedAt: null } })
+      : await tp.designation.findFirst({ where: { id, deletedAt: null } });
+  if (!existing) {
+    throw Errors.notFound(`${label} not found`);
+  }
+
+  const assignedCount = await tp.staff.count({
+    where: kind === 'department' ? { departmentId: id, deletedAt: null } : { designationId: id, deletedAt: null },
+  });
+  if (assignedCount > 0) {
+    throw Errors.conflict(`Cannot delete ${kind} while assigned to active staff`);
+  }
+
+  const now = new Date();
+  if (kind === 'department') {
+    await tp.department.update({ where: { id: existing.id }, data: { deletedAt: now } });
+  } else {
+    await tp.designation.update({ where: { id: existing.id }, data: { deletedAt: now } });
+  }
+
+  await recordAuditLog({
+    schoolId: req.auth!.activeSchoolId!,
+    actorUserId: req.auth!.userId,
+    action: `${kind}.deleted`,
+    entityType: kind,
+    entityId: existing.id,
+    metadata: { name: existing.name },
+    ipAddress: req.ip,
+    requestId: req.requestId,
+  });
+}
+
+staffRouter.delete('/departments/:id', requireCsrf, requirePermission('staff.create'), async (req, res, next) => {
+  try {
+    await softDeleteStaffCatalog(req, 'department');
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+staffRouter.delete('/designations/:id', requireCsrf, requirePermission('staff.create'), async (req, res, next) => {
+  try {
+    await softDeleteStaffCatalog(req, 'designation');
+    res.json({ deleted: true });
   } catch (err) {
     next(err);
   }
