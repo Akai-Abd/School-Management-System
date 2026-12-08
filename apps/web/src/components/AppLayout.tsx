@@ -258,6 +258,22 @@ export function AppLayout() {
         </header>
 
         <main className="page-body">
+          {session?.subscriptionNotice && session.subscriptionNotice.mode !== 'full' && (
+            <div
+              className={`alert ${session.subscriptionNotice.mode === 'blocked' ? 'alert-danger' : 'alert-warning'} py-2 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2`}
+              role="alert"
+            >
+              <span>{session.subscriptionNotice.reason}</span>
+              {hasPermission('schools.view') && (
+                <Link
+                  className={`btn btn-sm py-0 ${session.subscriptionNotice.mode === 'blocked' ? 'btn-danger' : 'btn-dark'}`}
+                  to="/settings?tab=billing"
+                >
+                  Renew Plan
+                </Link>
+              )}
+            </div>
+          )}
           <Outlet />
         </main>
 

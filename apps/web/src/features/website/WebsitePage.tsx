@@ -44,6 +44,9 @@ export function WebsitePage() {
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
   const canViewAcademic = hasPermission('academic.view') && isModuleEnabled('academic');
+  const canUpdateWebsite = hasPermission('website.update') || hasPermission('website.manage');
+  const canPublishWebsite = hasPermission('website.publish') || canUpdateWebsite;
+  const canAdmitStudent = hasPermission('students.create');
 
   const webQuery = useQuery({
     queryKey: ['website'],
@@ -132,106 +135,112 @@ export function WebsitePage() {
 
       {notice && <div className="alert alert-info py-2 mb-0">{notice}</div>}
 
-      <form className="card border-0 shadow-sm p-3" onSubmit={(e) => {
-        e.preventDefault();
-        const fd = new FormData(e.currentTarget);
-        const nullable = (k: string) => {
-          const val = String(fd.get(k) ?? '').trim();
-          return val ? val : null;
-        };
-        saveSettings.mutate({
-          tagline: nullable('tagline'),
-          principalMessage: nullable('principalMessage'),
-          contactEmail: nullable('contactEmail'),
-          contactPhone: nullable('contactPhone'),
-          address: nullable('address'),
-          seoDescription: nullable('seoDescription'),
-        });
-      }}>
-        <h2 className="h6 mb-2">Landing Hero &amp; Contact Settings</h2>
-        <div className="row g-2">
-          <div className="col-md-6"><input name="tagline" className="form-control form-control-sm" placeholder="Hero Tagline" defaultValue={settings?.tagline ?? ''} /></div>
-          <div className="col-md-3"><input name="contactEmail" type="email" className="form-control form-control-sm" placeholder="info@school.edu" defaultValue={settings?.contactEmail ?? ''} /></div>
-          <div className="col-md-3"><input name="contactPhone" className="form-control form-control-sm" placeholder="+91-000-000-0000" defaultValue={settings?.contactPhone ?? ''} /></div>
-          <div className="col-md-6"><input name="address" className="form-control form-control-sm" placeholder="School Campus Address" defaultValue={settings?.address ?? ''} /></div>
-          <div className="col-md-6"><input name="seoDescription" className="form-control form-control-sm" placeholder="SEO Meta Description" defaultValue={settings?.seoDescription ?? ''} /></div>
-          <div className="col-md-10"><textarea name="principalMessage" rows={2} className="form-control form-control-sm" placeholder="Principal / About message" defaultValue={settings?.principalMessage ?? ''} /></div>
-          <div className="col-md-2 d-flex align-items-end"><button type="submit" className="btn btn-sm btn-primary w-100">Save Settings</button></div>
-        </div>
-      </form>
-
-      <div className="row g-3">
-        <div className="col-md-6">
-          <form className="card border-0 shadow-sm p-3 h-100" onSubmit={(e) => {
-            e.preventDefault();
-            const fd = new FormData(e.currentTarget);
-            addAnnouncement.mutate({
-              title: String(fd.get('title') ?? ''),
-              body: String(fd.get('body') ?? ''),
-              isPublished: true,
-            });
-            e.currentTarget.reset();
-          }}>
-            <h2 className="h6 mb-2">Publish News Announcement</h2>
-            <div className="d-flex flex-column gap-2">
-              <input name="title" className="form-control form-control-sm" placeholder="Announcement title" required />
-              <textarea name="body" rows={2} className="form-control form-control-sm" placeholder="Announcement summary..." required />
-              <button type="submit" className="btn btn-sm btn-outline-primary align-self-start">Publish News</button>
-            </div>
-          </form>
-        </div>
-
-        <div className="col-md-6">
-          <form className="card border-0 shadow-sm p-3 h-100" onSubmit={(e) => {
-            e.preventDefault();
-            const fd = new FormData(e.currentTarget);
-            const description = String(fd.get('description') ?? '').trim();
-            addEvent.mutate({
-              title: String(fd.get('title') ?? ''),
-              eventDate: String(fd.get('eventDate') ?? ''),
-              description: description || undefined,
-              isPublished: true,
-            });
-            e.currentTarget.reset();
-          }}>
-            <h2 className="h6 mb-2">Add Upcoming Event</h2>
-            <div className="d-flex flex-column gap-2">
-              <div className="row g-2">
-                <div className="col-7"><input name="title" className="form-control form-control-sm" placeholder="Event title" required /></div>
-                <div className="col-5"><input name="eventDate" type="date" className="form-control form-control-sm" required /></div>
-              </div>
-              <textarea name="description" rows={2} className="form-control form-control-sm" placeholder="Event description (optional)" />
-              <button type="submit" className="btn btn-sm btn-outline-primary align-self-start">Add Event</button>
-            </div>
-          </form>
-        </div>
-      </div>
-
-      <form className="card border-0 shadow-sm p-3" onSubmit={(e) => {
-        e.preventDefault();
-        const fd = new FormData(e.currentTarget);
-        savePage.mutate({
-          slug: String(fd.get('slug') ?? 'home'),
-          title: String(fd.get('title') ?? ''),
-          contentHtml: String(fd.get('contentHtml') ?? ''),
-          status: String(fd.get('status') ?? 'published'),
-        });
-        e.currentTarget.reset();
-      }}>
-        <h2 className="h6 mb-2">Publish Custom Page</h2>
-        <div className="row g-2">
-          <div className="col-md-3"><input name="slug" className="form-control form-control-sm" placeholder="about" defaultValue="about" required /></div>
-          <div className="col-md-5"><input name="title" className="form-control form-control-sm" placeholder="Page Title" required /></div>
-          <div className="col-md-2">
-            <select name="status" className="form-select form-select-sm">
-              <option value="published">Published</option>
-              <option value="draft">Draft</option>
-            </select>
+      {canUpdateWebsite && (
+        <form className="card border-0 shadow-sm p-3" onSubmit={(e) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          const nullable = (k: string) => {
+            const val = String(fd.get(k) ?? '').trim();
+            return val ? val : null;
+          };
+          saveSettings.mutate({
+            tagline: nullable('tagline'),
+            principalMessage: nullable('principalMessage'),
+            contactEmail: nullable('contactEmail'),
+            contactPhone: nullable('contactPhone'),
+            address: nullable('address'),
+            seoDescription: nullable('seoDescription'),
+          });
+        }}>
+          <h2 className="h6 mb-2">Landing Hero &amp; Contact Settings</h2>
+          <div className="row g-2">
+            <div className="col-md-6"><input name="tagline" className="form-control form-control-sm" placeholder="Hero Tagline" defaultValue={settings?.tagline ?? ''} /></div>
+            <div className="col-md-3"><input name="contactEmail" type="email" className="form-control form-control-sm" placeholder="info@school.edu" defaultValue={settings?.contactEmail ?? ''} /></div>
+            <div className="col-md-3"><input name="contactPhone" className="form-control form-control-sm" placeholder="+91-000-000-0000" defaultValue={settings?.contactPhone ?? ''} /></div>
+            <div className="col-md-6"><input name="address" className="form-control form-control-sm" placeholder="School Campus Address" defaultValue={settings?.address ?? ''} /></div>
+            <div className="col-md-6"><input name="seoDescription" className="form-control form-control-sm" placeholder="SEO Meta Description" defaultValue={settings?.seoDescription ?? ''} /></div>
+            <div className="col-md-10"><textarea name="principalMessage" rows={2} className="form-control form-control-sm" placeholder="Principal / About message" defaultValue={settings?.principalMessage ?? ''} /></div>
+            <div className="col-md-2 d-flex align-items-end"><button type="submit" className="btn btn-sm btn-primary w-100">Save Settings</button></div>
           </div>
-          <div className="col-md-2"><button type="submit" className="btn btn-sm btn-primary w-100">Save Page</button></div>
-          <div className="col-12"><textarea name="contentHtml" rows={3} className="form-control form-control-sm" placeholder="<p>Welcome to our school!</p>" required /></div>
-        </div>
-      </form>
+        </form>
+      )}
+
+      {canPublishWebsite && (
+        <>
+          <div className="row g-3">
+            <div className="col-md-6">
+              <form className="card border-0 shadow-sm p-3 h-100" onSubmit={(e) => {
+                e.preventDefault();
+                const fd = new FormData(e.currentTarget);
+                addAnnouncement.mutate({
+                  title: String(fd.get('title') ?? ''),
+                  body: String(fd.get('body') ?? ''),
+                  isPublished: true,
+                });
+                e.currentTarget.reset();
+              }}>
+                <h2 className="h6 mb-2">Publish News Announcement</h2>
+                <div className="d-flex flex-column gap-2">
+                  <input name="title" className="form-control form-control-sm" placeholder="Announcement title" required />
+                  <textarea name="body" rows={2} className="form-control form-control-sm" placeholder="Announcement summary..." required />
+                  <button type="submit" className="btn btn-sm btn-outline-primary align-self-start">Publish News</button>
+                </div>
+              </form>
+            </div>
+
+            <div className="col-md-6">
+              <form className="card border-0 shadow-sm p-3 h-100" onSubmit={(e) => {
+                e.preventDefault();
+                const fd = new FormData(e.currentTarget);
+                const description = String(fd.get('description') ?? '').trim();
+                addEvent.mutate({
+                  title: String(fd.get('title') ?? ''),
+                  eventDate: String(fd.get('eventDate') ?? ''),
+                  description: description || undefined,
+                  isPublished: true,
+                });
+                e.currentTarget.reset();
+              }}>
+                <h2 className="h6 mb-2">Add Upcoming Event</h2>
+                <div className="d-flex flex-column gap-2">
+                  <div className="row g-2">
+                    <div className="col-7"><input name="title" className="form-control form-control-sm" placeholder="Event title" required /></div>
+                    <div className="col-5"><input name="eventDate" type="date" className="form-control form-control-sm" required /></div>
+                  </div>
+                  <textarea name="description" rows={2} className="form-control form-control-sm" placeholder="Event description (optional)" />
+                  <button type="submit" className="btn btn-sm btn-outline-primary align-self-start">Add Event</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <form className="card border-0 shadow-sm p-3" onSubmit={(e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            savePage.mutate({
+              slug: String(fd.get('slug') ?? 'home'),
+              title: String(fd.get('title') ?? ''),
+              contentHtml: String(fd.get('contentHtml') ?? ''),
+              status: String(fd.get('status') ?? 'published'),
+            });
+            e.currentTarget.reset();
+          }}>
+            <h2 className="h6 mb-2">Publish Custom Page</h2>
+            <div className="row g-2">
+              <div className="col-md-3"><input name="slug" className="form-control form-control-sm" placeholder="about" defaultValue="about" required /></div>
+              <div className="col-md-5"><input name="title" className="form-control form-control-sm" placeholder="Page Title" required /></div>
+              <div className="col-md-2">
+                <select name="status" className="form-select form-select-sm">
+                  <option value="published">Published</option>
+                  <option value="draft">Draft</option>
+                </select>
+              </div>
+              <div className="col-md-2"><button type="submit" className="btn btn-sm btn-primary w-100">Save Page</button></div>
+              <div className="col-12"><textarea name="contentHtml" rows={3} className="form-control form-control-sm" placeholder="<p>Welcome to our school!</p>" required /></div>
+            </div>
+          </form>
+        </>
+      )}
 
       <div className="card border-0 shadow-sm p-3">
         <h2 className="h5 mb-3">Website Pages</h2>
@@ -277,7 +286,7 @@ export function WebsitePage() {
                         className="form-select form-select-sm"
                         style={{ width: 'auto' }}
                         value={app.status}
-                        disabled={app.status === 'enrolled'}
+                        disabled={!canUpdateWebsite || app.status === 'enrolled'}
                         aria-label={`Status for ${app.studentName}`}
                         onChange={(e) => updateAdmission.mutate({ id: app.id, status: e.target.value })}
                       >
@@ -289,7 +298,7 @@ export function WebsitePage() {
                       </select>
                     </td>
                     <td>
-                      {app.status === 'enrolled' || app.status === 'rejected' ? (
+                      {!canAdmitStudent || app.status === 'enrolled' || app.status === 'rejected' ? (
                         <span className="text-muted small">—</span>
                       ) : (
                         <form

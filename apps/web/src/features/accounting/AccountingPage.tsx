@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiClientError } from '../../api/client';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
+import { useAuth } from '../../context/AuthContext';
 
 interface Account {
   id: string;
@@ -25,8 +26,11 @@ interface StatementsResponse {
 }
 
 export function AccountingPage() {
+  const { hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<string | null>(null);
+  const canCreateAccounting = hasPermission('accounting.create');
+  const canReverseAccounting = hasPermission('accounting.update') || hasPermission('accounting.manage');
 
   const accountsQuery = useQuery({ queryKey: ['accounting', 'accounts'], queryFn: () => apiFetch<{ items: Account[] }>('/api/v1/accounting/accounts') });
   const journalsQuery = useQuery({ queryKey: ['accounting', 'journals'], queryFn: () => apiFetch<{ items: Journal[] }>('/api/v1/accounting/journals') });
@@ -58,10 +62,12 @@ export function AccountingPage() {
     <div className="d-flex flex-column gap-4">
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h1 className="h3 mb-0">General Ledger & Accounting</h1>
-        <div className="d-flex flex-wrap gap-2">
-          <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => seedDefaults.mutate()}>Seed Default Accounts</button>
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => syncEvents.mutate()}>Sync Financial Events</button>
-        </div>
+        {canCreateAccounting && (
+          <div className="d-flex flex-wrap gap-2">
+            <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => seedDefaults.mutate()}>Seed Default Accounts</button>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => syncEvents.mutate()}>Sync Financial Events</button>
+          </div>
+        )}
       </div>
 
       {notice && <div className="alert alert-info py-2 mb-0">{notice}</div>}
@@ -120,7 +126,7 @@ export function AccountingPage() {
         ) : (
           <div className="table-responsive">
             <table className="table table-sm mb-0">
-              <thead><tr><th>Journal #</th><th>Date</th><th>Description</th><th>Status</th><th>Action</th></tr></thead>
+              <thead><tr><th>Journal #</th><th>Date</th><th>Description</th><th>Status</th>{canReverseAccounting && <th>Action</th>}</tr></thead>
               <tbody>
                 {journalsQuery.data.items.map((j) => (
                   <tr key={j.id}>
@@ -128,13 +134,15 @@ export function AccountingPage() {
                     <td>{j.entryDate.slice(0, 10)}</td>
                     <td>{j.description}</td>
                     <td><span className={`badge ${j.status === 'posted' ? 'text-bg-success' : 'text-bg-secondary'}`}>{j.status}</span></td>
-                    <td>
-                      {j.status === 'posted' && (
-                        <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => reverseJournal.mutate(j.id)}>
-                          Reverse
-                        </button>
-                      )}
-                    </td>
+                    {canReverseAccounting && (
+                      <td>
+                        {j.status === 'posted' && (
+                          <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => reverseJournal.mutate(j.id)}>
+                            Reverse
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

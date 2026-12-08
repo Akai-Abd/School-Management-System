@@ -31,6 +31,8 @@ export function AttendancePage() {
   const canViewStudents = hasPermission('students.view') && isModuleEnabled('students');
   const canViewAcademic = hasPermission('academic.view') && isModuleEnabled('academic');
   const canViewStaff = hasPermission('staff.view') && isModuleEnabled('staff');
+  const canCreateAttendance = hasPermission('attendance.create');
+  const canApproveAttendance = hasPermission('attendance.approve');
 
   const studentsQuery = useQuery({
     queryKey: ['students', 'att'],
@@ -120,43 +122,57 @@ export function AttendancePage() {
       {notice && <div className="alert alert-info py-2 mb-0">{notice}</div>}
 
       <div className="card border-0 shadow-sm p-3">
-        <div className="row g-2 mb-3">
-          <div className="col-md-3">
-            <select className="form-select form-select-sm" value={yearId} onChange={(e) => setYearId(e.target.value)}>
-              <option value="">Academic Year...</option>
-              {(yearsQuery.data?.items ?? []).map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}
-            </select>
+        {canCreateAttendance && (
+          <div className="row g-2 mb-3">
+            <div className="col-md-3">
+              <select className="form-select form-select-sm" value={yearId} onChange={(e) => setYearId(e.target.value)}>
+                <option value="">Academic Year...</option>
+                {(yearsQuery.data?.items ?? []).map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}
+              </select>
+            </div>
+            <div className="col-md-4">
+              <select className="form-select form-select-sm" value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
+                <option value="">Select Class / Section...</option>
+                {(classesQuery.data?.items ?? []).flatMap((c) =>
+                  c.sections.map((s) => <option key={s.id} value={s.id}>{c.name} - {s.name}</option>),
+                )}
+              </select>
+            </div>
+            <div className="col-md-3">
+              <input type="date" className="form-control form-control-sm" value={date} onChange={(e) => setDate(e.target.value)} />
+            </div>
+            <div className="col-md-2">
+              <button
+                type="button"
+                className="btn btn-sm btn-primary w-100"
+                disabled={!yearId || !sectionId || students.length === 0 || markBulk.isPending}
+                onClick={() => markBulk.mutate(students.map((s) => ({ studentId: s.id, status: 'present' })))}
+              >
+                Mark All Present
+              </button>
+            </div>
           </div>
-          <div className="col-md-4">
-            <select className="form-select form-select-sm" value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
-              <option value="">Select Class / Section...</option>
-              {(classesQuery.data?.items ?? []).flatMap((c) =>
-                c.sections.map((s) => <option key={s.id} value={s.id}>{c.name} - {s.name}</option>),
-              )}
-            </select>
-          </div>
-          <div className="col-md-3">
-            <input type="date" className="form-control form-control-sm" value={date} onChange={(e) => setDate(e.target.value)} />
-          </div>
-          <div className="col-md-2">
-            <button
-              type="button"
-              className="btn btn-sm btn-primary w-100"
-              disabled={!yearId || !sectionId || students.length === 0 || markBulk.isPending}
-              onClick={() => markBulk.mutate(students.map((s) => ({ studentId: s.id, status: 'present' })))}
-            >
-              Mark All Present
-            </button>
-          </div>
-        </div>
+        )}
 
         {students.length === 0 ? (
-          <EmptyState title="No Students" description="Enroll students in a section to record attendance." />
+          <EmptyState
+            title={canCreateAttendance ? 'No Students' : 'No Attendance Summary'}
+            description={
+              canCreateAttendance
+                ? 'Enroll students in a section to record attendance.'
+                : 'Attendance records will appear here once marked.'
+            }
+          />
         ) : (
           <div className="table-responsive">
             <table className="table table-sm mb-0">
               <thead>
-                <tr><th>Admission #</th><th>Student</th><th>Attendance %</th><th>Quick Action</th></tr>
+                <tr>
+                  <th>Admission #</th>
+                  <th>Student</th>
+                  <th>Attendance %</th>
+                  {canCreateAttendance && <th>Quick Action</th>}
+                </tr>
               </thead>
               <tbody>
                 {students.map((s) => {
@@ -166,24 +182,26 @@ export function AttendancePage() {
                       <td><code>{s.admissionNumber}</code></td>
                       <td>{s.firstName} {s.lastName}</td>
                       <td>{stat ? `${stat.percentage}% (${stat.presentDays}/${stat.totalDays})` : '—'}</td>
-                      <td className="d-flex gap-1">
-                        <button
-                          type="button"
-                          className="btn btn-xs btn-outline-success btn-sm py-0"
-                          disabled={!yearId || !sectionId}
-                          onClick={() => markBulk.mutate([{ studentId: s.id, status: 'present' }])}
-                        >
-                          Present
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-xs btn-outline-danger btn-sm py-0"
-                          disabled={!yearId || !sectionId}
-                          onClick={() => markBulk.mutate([{ studentId: s.id, status: 'absent' }])}
-                        >
-                          Absent
-                        </button>
-                      </td>
+                      {canCreateAttendance && (
+                        <td className="d-flex gap-1">
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-outline-success btn-sm py-0"
+                            disabled={!yearId || !sectionId}
+                            onClick={() => markBulk.mutate([{ studentId: s.id, status: 'present' }])}
+                          >
+                            Present
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-outline-danger btn-sm py-0"
+                            disabled={!yearId || !sectionId}
+                            onClick={() => markBulk.mutate([{ studentId: s.id, status: 'absent' }])}
+                          >
+                            Absent
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -193,60 +211,71 @@ export function AttendancePage() {
         )}
       </div>
 
-      <div className="card border-0 shadow-sm p-3">
-        <div className="d-flex justify-content-between align-items-center mb-3">
-          <h2 className="h5 mb-0">Staff Attendance ({date})</h2>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            disabled={!(staffQuery.data?.items.length) || markStaffBulk.isPending}
-            onClick={() =>
-              markStaffBulk.mutate((staffQuery.data?.items ?? []).map((st) => ({ staffId: st.id, status: 'present' })))
-            }
-          >
-            Mark All Staff Present
-          </button>
-        </div>
-        {!(staffQuery.data?.items.length) ? (
-          <EmptyState title="No Staff" description="Register staff records to mark staff attendance." />
-        ) : (
-          <div className="table-responsive">
-            <table className="table table-sm mb-0">
-              <thead>
-                <tr><th>Code</th><th>Staff Member</th><th>Status ({date})</th><th>Quick Action</th></tr>
-              </thead>
-              <tbody>
-                {(staffQuery.data?.items ?? []).map((st) => {
-                  const status = (staffAttendanceQuery.data?.items ?? []).find((a) => a.staffId === st.id)?.status;
-                  return (
-                    <tr key={st.id}>
-                      <td><code>{st.employeeCode}</code></td>
-                      <td>{st.fullName}</td>
-                      <td><span className={`badge ${status === 'present' ? 'text-bg-success' : status === 'absent' ? 'text-bg-danger' : 'text-bg-secondary'}`}>{status ?? 'unmarked'}</span></td>
-                      <td className="d-flex gap-1">
-                        <button
-                          type="button"
-                          className="btn btn-outline-success btn-sm py-0"
-                          onClick={() => markStaffBulk.mutate([{ staffId: st.id, status: 'present' }])}
-                        >
-                          Present
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline-danger btn-sm py-0"
-                          onClick={() => markStaffBulk.mutate([{ staffId: st.id, status: 'absent' }])}
-                        >
-                          Absent
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      {canViewStaff && (
+        <div className="card border-0 shadow-sm p-3">
+          <div className="d-flex justify-content-between align-items-center mb-3">
+            <h2 className="h5 mb-0">Staff Attendance ({date})</h2>
+            {canCreateAttendance && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={!(staffQuery.data?.items.length) || markStaffBulk.isPending}
+                onClick={() =>
+                  markStaffBulk.mutate((staffQuery.data?.items ?? []).map((st) => ({ staffId: st.id, status: 'present' })))
+                }
+              >
+                Mark All Staff Present
+              </button>
+            )}
           </div>
-        )}
-      </div>
+          {!(staffQuery.data?.items.length) ? (
+            <EmptyState title="No Staff" description="Register staff records to mark staff attendance." />
+          ) : (
+            <div className="table-responsive">
+              <table className="table table-sm mb-0">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Staff Member</th>
+                    <th>Status ({date})</th>
+                    {canCreateAttendance && <th>Quick Action</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(staffQuery.data?.items ?? []).map((st) => {
+                    const status = (staffAttendanceQuery.data?.items ?? []).find((a) => a.staffId === st.id)?.status;
+                    return (
+                      <tr key={st.id}>
+                        <td><code>{st.employeeCode}</code></td>
+                        <td>{st.fullName}</td>
+                        <td><span className={`badge ${status === 'present' ? 'text-bg-success' : status === 'absent' ? 'text-bg-danger' : 'text-bg-secondary'}`}>{status ?? 'unmarked'}</span></td>
+                        {canCreateAttendance && (
+                          <td className="d-flex gap-1">
+                            <button
+                              type="button"
+                              className="btn btn-outline-success btn-sm py-0"
+                              onClick={() => markStaffBulk.mutate([{ staffId: st.id, status: 'present' }])}
+                            >
+                              Present
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline-danger btn-sm py-0"
+                              onClick={() => markStaffBulk.mutate([{ staffId: st.id, status: 'absent' }])}
+                            >
+                              Absent
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="card border-0 shadow-sm p-3">
         <h2 className="h5 mb-3">Leave Requests</h2>
@@ -270,7 +299,7 @@ export function AttendancePage() {
                       </span>
                     </td>
                     <td>
-                      {l.status === 'pending' && (
+                      {canApproveAttendance && l.status === 'pending' && (
                         <div className="d-flex gap-1">
                           <button type="button" className="btn btn-sm btn-outline-success py-0" onClick={() => reviewLeave.mutate({ id: l.id, decision: 'approved' })}>Approve</button>
                           <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => reviewLeave.mutate({ id: l.id, decision: 'rejected' })}>Reject</button>

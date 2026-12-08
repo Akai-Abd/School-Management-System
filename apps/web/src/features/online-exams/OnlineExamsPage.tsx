@@ -26,34 +26,41 @@ export function OnlineExamsPage() {
   if (banksQuery.isLoading || examsQuery.isLoading) return <LoadingState label="Loading online examinations..." />;
   if (banksQuery.isError || examsQuery.isError) return <ErrorState message="Could not load online exams." />;
 
+  const canCreateExam = hasPermission('exams.create');
+
   return (
     <div className="d-flex flex-column gap-4">
       <h1 className="h3 mb-0">Online Examinations</h1>
       {notice && <div className="alert alert-info py-2 mb-0">{notice}</div>}
 
-      <form className="card border-0 shadow-sm p-3" onSubmit={(e) => {
-        e.preventDefault();
-        const fd = new FormData(e.currentTarget);
-        createBank.mutate({ subjectId: String(fd.get('subjectId') ?? ''), name: String(fd.get('name') ?? '') });
-        e.currentTarget.reset();
-      }}>
-        <h2 className="h6 mb-2">Create Question Bank</h2>
-        <div className="row g-2">
-          <div className="col-md-4">
-            <select name="subjectId" className="form-select form-select-sm" required>
-              <option value="">Subject...</option>
-              {(subjectsQuery.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+      {canCreateExam && (
+        <form className="card border-0 shadow-sm p-3" onSubmit={(e) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          createBank.mutate({ subjectId: String(fd.get('subjectId') ?? ''), name: String(fd.get('name') ?? '') });
+          e.currentTarget.reset();
+        }}>
+          <h2 className="h6 mb-2">Create Question Bank</h2>
+          <div className="row g-2">
+            <div className="col-md-4">
+              <select name="subjectId" className="form-select form-select-sm" required>
+                <option value="">Subject...</option>
+                {(subjectsQuery.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </div>
+            <div className="col-md-6"><input name="name" className="form-control form-control-sm" placeholder="Unit 1 Question Bank" required /></div>
+            <div className="col-md-2"><button type="submit" className="btn btn-sm btn-primary w-100">Create</button></div>
           </div>
-          <div className="col-md-6"><input name="name" className="form-control form-control-sm" placeholder="Unit 1 Question Bank" required /></div>
-          <div className="col-md-2"><button type="submit" className="btn btn-sm btn-primary w-100">Create</button></div>
-        </div>
-      </form>
+        </form>
+      )}
 
       <div className="card border-0 shadow-sm p-3">
         <h2 className="h5 mb-3">Question Banks ({banksQuery.data?.items.length ?? 0}) & Scheduled Online Exams</h2>
         {!(examsQuery.data?.items.length) ? (
-          <EmptyState title="No Online Exams Scheduled" description="Add questions to a bank and schedule via /api/v1/online-exams." />
+          <EmptyState
+            title="No Online Exams Scheduled"
+            description={canCreateExam ? 'Add questions to a bank and schedule via /api/v1/online-exams.' : 'No online exams are currently scheduled.'}
+          />
         ) : (
           <div className="table-responsive">
             <table className="table table-sm mb-0">

@@ -379,11 +379,13 @@ export function SettingsPage() {
               </div>
             </div>
           </div>
-          <div className="mt-4">
-            <button type="submit" className="btn btn-primary" disabled={updateSettings.isPending}>
-              {updateSettings.isPending ? 'Saving...' : 'Save Settings'}
-            </button>
-          </div>
+          {hasPermission('schools.update') && (
+            <div className="mt-4">
+              <button type="submit" className="btn btn-primary" disabled={updateSettings.isPending}>
+                {updateSettings.isPending ? 'Saving...' : 'Save Settings'}
+              </button>
+            </div>
+          )}
         </form>
       )}
 
@@ -400,6 +402,7 @@ export function SettingsPage() {
                     className="form-check-input"
                     aria-label={`Toggle ${m.moduleKey}`}
                     checked={m.isEnabled}
+                    disabled={!hasPermission('schools.manage') || toggleModule.isPending}
                     onChange={(e) =>
                       toggleModule.mutate([{ moduleKey: m.moduleKey, isEnabled: e.target.checked }])
                     }

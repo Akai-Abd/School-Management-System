@@ -45,6 +45,9 @@ export function FeesPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const canViewStudents = hasPermission('students.view') && isModuleEnabled('students');
   const canViewAcademic = hasPermission('academic.view') && isModuleEnabled('academic');
+  const canCreateFees = hasPermission('fees.create');
+  const canUpdateFees = hasPermission('fees.update');
+  const canApproveFees = hasPermission('fees.approve');
 
   const summaryQuery = useQuery({
     queryKey: ['fees', 'summary'],
@@ -183,24 +186,26 @@ export function FeesPage() {
     <div className="d-flex flex-column gap-4">
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h1 className="h3 mb-0">Fees &amp; Billing</h1>
-        <div className="d-flex gap-2">
-          <button
-            type="button"
-            className="btn btn-sm btn-outline-primary"
-            disabled={sendReminders.isPending}
-            onClick={() => sendReminders.mutate('email')}
-          >
-            Send Due Reminders (Email)
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-outline-secondary"
-            disabled={sendReminders.isPending}
-            onClick={() => sendReminders.mutate('sms')}
-          >
-            Send Due Reminders (SMS)
-          </button>
-        </div>
+        {canCreateFees && (
+          <div className="d-flex gap-2">
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-primary"
+              disabled={sendReminders.isPending}
+              onClick={() => sendReminders.mutate('email')}
+            >
+              Send Due Reminders (Email)
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary"
+              disabled={sendReminders.isPending}
+              onClick={() => sendReminders.mutate('sms')}
+            >
+              Send Due Reminders (SMS)
+            </button>
+          </div>
+        )}
       </div>
       {notice && <div className="alert alert-info py-2 mb-0">{notice}</div>}
 
@@ -233,8 +238,10 @@ export function FeesPage() {
         </div>
       )}
 
-      <form
-        className="card border-0 shadow-sm p-3"
+      {canCreateFees && (
+        <>
+          <form
+            className="card border-0 shadow-sm p-3"
         onSubmit={(e) => {
           e.preventDefault();
           const fd = new FormData(e.currentTarget);
@@ -435,6 +442,8 @@ export function FeesPage() {
           </form>
         </div>
       </div>
+        </>
+      )}
 
       <div className="card border-0 shadow-sm p-3">
         <h2 className="h5 mb-3">Invoices</h2>
@@ -500,7 +509,7 @@ export function FeesPage() {
                     </td>
                     <td className="d-flex gap-2">
                       <a className="btn btn-sm btn-outline-primary py-0" href={`/api/v1/fees/payments/${p.id}/receipt.pdf`}>PDF</a>
-                      {p.mode === 'cheque' && p.instrumentStatus !== 'bounced' && (
+                      {canUpdateFees && p.mode === 'cheque' && p.instrumentStatus !== 'bounced' && (
                         <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => bouncePayment.mutate(p.id)}>
                           Mark Bounced
                         </button>
@@ -527,7 +536,7 @@ export function FeesPage() {
                     <td>{r.reason}</td>
                     <td><span className="badge text-bg-secondary">{r.status}</span></td>
                     <td>
-                      {r.status === 'pending' && (
+                      {canApproveFees && r.status === 'pending' && (
                         <div className="d-flex gap-1">
                           <button type="button" className="btn btn-sm btn-outline-success py-0" onClick={() => decideRefund.mutate({ id: r.id, decision: 'approved' })}>Approve</button>
                           <button type="button" className="btn btn-sm btn-outline-danger py-0" onClick={() => decideRefund.mutate({ id: r.id, decision: 'rejected' })}>Reject</button>

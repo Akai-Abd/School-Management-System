@@ -128,35 +128,37 @@ export function StaffPage() {
 
       {notice && <div className="alert alert-info py-2 mb-0">{notice}</div>}
 
-      <form
-        className="card border-0 shadow-sm p-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const fd = new FormData(e.currentTarget);
-          createStaff.mutate({
-            fullName: String(fd.get('fullName') ?? ''),
-            email: String(fd.get('email') ?? '') || undefined,
-            joiningDate: String(fd.get('joiningDate') ?? ''),
-            isTeacher: fd.get('isTeacher') === 'on',
-            qualifications: String(fd.get('qualifications') ?? '') || undefined,
-          });
-          e.currentTarget.reset();
-        }}
-      >
-        <h2 className="h6 mb-3">Register Employee</h2>
-        <div className="row g-2 align-items-center">
-          <div className="col-md-3"><input name="fullName" className="form-control form-control-sm" placeholder="Full Name" required /></div>
-          <div className="col-md-3"><input name="email" type="email" className="form-control form-control-sm" placeholder="Email (optional)" /></div>
-          <div className="col-md-2"><input name="joiningDate" type="date" className="form-control form-control-sm" required /></div>
-          <div className="col-md-2"><input name="qualifications" className="form-control form-control-sm" placeholder="Qualifications" /></div>
-          <div className="col-md-2 d-flex gap-2 align-items-center">
-            <label className="form-check-label small text-nowrap">
-              <input type="checkbox" name="isTeacher" className="form-check-input me-1" /> Teacher
-            </label>
-            <button type="submit" className="btn btn-sm btn-primary ms-auto" disabled={createStaff.isPending}>Add</button>
+      {hasPermission('staff.create') && (
+        <form
+          className="card border-0 shadow-sm p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            createStaff.mutate({
+              fullName: String(fd.get('fullName') ?? ''),
+              email: String(fd.get('email') ?? '') || undefined,
+              joiningDate: String(fd.get('joiningDate') ?? ''),
+              isTeacher: fd.get('isTeacher') === 'on',
+              qualifications: String(fd.get('qualifications') ?? '') || undefined,
+            });
+            e.currentTarget.reset();
+          }}
+        >
+          <h2 className="h6 mb-3">Register Employee</h2>
+          <div className="row g-2 align-items-center">
+            <div className="col-md-3"><input name="fullName" className="form-control form-control-sm" placeholder="Full Name" required /></div>
+            <div className="col-md-3"><input name="email" type="email" className="form-control form-control-sm" placeholder="Email (optional)" /></div>
+            <div className="col-md-2"><input name="joiningDate" type="date" className="form-control form-control-sm" required /></div>
+            <div className="col-md-2"><input name="qualifications" className="form-control form-control-sm" placeholder="Qualifications" /></div>
+            <div className="col-md-2 d-flex gap-2 align-items-center">
+              <label className="form-check-label small text-nowrap">
+                <input type="checkbox" name="isTeacher" className="form-check-input me-1" /> Teacher
+              </label>
+              <button type="submit" className="btn btn-sm btn-primary ms-auto" disabled={createStaff.isPending}>Add</button>
+            </div>
           </div>
-        </div>
-      </form>
+        </form>
+      )}
 
       <div className="card border-0 shadow-sm p-3">
         {items.length === 0 ? (
@@ -186,49 +188,53 @@ export function StaffPage() {
       <div className="card border-0 shadow-sm p-3">
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
           <h2 className="h5 mb-0">Payroll &amp; Salary Structures</h2>
-          <div className="d-flex gap-2 align-items-center">
-            <input
-              type="month"
-              className="form-control form-control-sm"
-              value={payrollMonth}
-              onChange={(e) => setPayrollMonth(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-sm btn-primary text-nowrap"
-              disabled={generateRun.isPending}
-              onClick={() => generateRun.mutate(payrollMonth)}
-            >
-              Generate Payroll Run
-            </button>
-          </div>
+          {(hasPermission('staff.update') || hasPermission('staff.manage')) && (
+            <div className="d-flex gap-2 align-items-center">
+              <input
+                type="month"
+                className="form-control form-control-sm"
+                value={payrollMonth}
+                onChange={(e) => setPayrollMonth(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-sm btn-primary text-nowrap"
+                disabled={generateRun.isPending}
+                onClick={() => generateRun.mutate(payrollMonth)}
+              >
+                Generate Payroll Run
+              </button>
+            </div>
+          )}
         </div>
 
-        <form
-          className="row g-2 align-items-center mb-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const fd = new FormData(e.currentTarget);
-            saveSalary.mutate({
-              staffId: String(fd.get('staffId') ?? ''),
-              basicPay: Number(fd.get('basicPay') ?? 0),
-              allowances: Number(fd.get('allowances') ?? 0),
-              deductions: Number(fd.get('deductions') ?? 0),
-            });
-            e.currentTarget.reset();
-          }}
-        >
-          <div className="col-md-4">
-            <select name="staffId" className="form-select form-select-sm" required>
-              <option value="">Select staff for salary...</option>
-              {items.map((s) => <option key={s.id} value={s.id}>{s.employeeCode} - {s.fullName}</option>)}
-            </select>
-          </div>
-          <div className="col-md-2"><input name="basicPay" type="number" step="0.01" min="0" className="form-control form-control-sm" placeholder="Basic Pay" required /></div>
-          <div className="col-md-2"><input name="allowances" type="number" step="0.01" min="0" defaultValue="0" className="form-control form-control-sm" placeholder="Allowances" /></div>
-          <div className="col-md-2"><input name="deductions" type="number" step="0.01" min="0" defaultValue="0" className="form-control form-control-sm" placeholder="Deductions" /></div>
-          <div className="col-md-2"><button type="submit" className="btn btn-sm btn-outline-primary w-100">Save Salary</button></div>
-        </form>
+        {(hasPermission('staff.update') || hasPermission('staff.manage')) && (
+          <form
+            className="row g-2 align-items-center mb-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              saveSalary.mutate({
+                staffId: String(fd.get('staffId') ?? ''),
+                basicPay: Number(fd.get('basicPay') ?? 0),
+                allowances: Number(fd.get('allowances') ?? 0),
+                deductions: Number(fd.get('deductions') ?? 0),
+              });
+              e.currentTarget.reset();
+            }}
+          >
+            <div className="col-md-4">
+              <select name="staffId" className="form-select form-select-sm" required>
+                <option value="">Select staff for salary...</option>
+                {items.map((s) => <option key={s.id} value={s.id}>{s.employeeCode} - {s.fullName}</option>)}
+              </select>
+            </div>
+            <div className="col-md-2"><input name="basicPay" type="number" step="0.01" min="0" className="form-control form-control-sm" placeholder="Basic Pay" required /></div>
+            <div className="col-md-2"><input name="allowances" type="number" step="0.01" min="0" defaultValue="0" className="form-control form-control-sm" placeholder="Allowances" /></div>
+            <div className="col-md-2"><input name="deductions" type="number" step="0.01" min="0" defaultValue="0" className="form-control form-control-sm" placeholder="Deductions" /></div>
+            <div className="col-md-2"><button type="submit" className="btn btn-sm btn-outline-primary w-100">Save Salary</button></div>
+          </form>
+        )}
 
         {(structuresQuery.data?.items.length ?? 0) > 0 && (
           <div className="table-responsive mb-3">
@@ -260,7 +266,7 @@ export function StaffPage() {
                       <strong>{run.month}</strong> · Net: {run.totalNet} ·{' '}
                       <span className={`badge ${run.status === 'posted' ? 'text-bg-success' : 'text-bg-warning'}`}>{run.status}</span>
                     </div>
-                    {run.status === 'draft' && expenseAccounts.length > 0 && payableAccounts.length > 0 && (
+                    {hasPermission('accounting.create') && run.status === 'draft' && expenseAccounts.length > 0 && payableAccounts.length > 0 && (
                       <form
                         className="d-flex gap-2 align-items-center"
                         onSubmit={(e) => {

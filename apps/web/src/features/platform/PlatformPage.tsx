@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { CONFIGURABLE_MODULE_KEYS } from '@school-erp/contracts';
@@ -353,141 +353,148 @@ export function PlatformPage() {
                   </thead>
                   <tbody>
                     {schools.map((s) => (
-                      <tr key={s.id}>
-                        <td>
-                          <div className="fw-semibold">{s.name}</div>
-                          <code className="small">{s.slug}</code>
-                          {s.installationId && (
-                            <div className="small text-muted">
-                              <code>{s.installationId}</code>
+                      <Fragment key={s.id}>
+                        <tr>
+                          <td>
+                            <div className="fw-semibold">{s.name}</div>
+                            <code className="small">{s.slug}</code>
+                            {s.installationId && (
+                              <div className="small text-muted">
+                                <code>{s.installationId}</code>
+                              </div>
+                            )}
+                          </td>
+                          <td>{s.subscription?.plan.name ?? 'Unassigned'}</td>
+                          <td>
+                            {s.subscription ? (
+                              <span className="small">
+                                <span className="badge text-bg-secondary me-1">{s.subscription.status}</span>
+                                {s.subscription.endsAt ? new Date(s.subscription.endsAt).toLocaleDateString() : 'No expiry'}
+                              </span>
+                            ) : '—'}
+                          </td>
+                          <td className="small">
+                            {s.usage?.students ?? 0} / {s.subscription?.plan.maxStudents ?? '∞'} students
+                            <br />
+                            {s.usage?.staff ?? 0} / {s.subscription?.plan.maxStaff ?? '∞'} staff
+                          </td>
+                          <td>{s.status}</td>
+                          <td>
+                            <div className="d-flex flex-wrap gap-1">
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-secondary py-0"
+                                onClick={() => toggleStatus.mutate({ id: s.id, status: s.status === 'active' ? 'suspended' : 'active' })}
+                              >
+                                {s.status === 'active' ? 'Suspend' : 'Activate'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-primary py-0"
+                                onClick={() => setSubEditorSchoolId(subEditorSchoolId === s.id ? null : s.id)}
+                              >
+                                Plan
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-secondary py-0"
+                                onClick={() => setEditSchoolId(editSchoolId === s.id ? null : s.id)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-warning py-0"
+                                onClick={() => setGrantSchoolId(grantSchoolId === s.id ? null : s.id)}
+                              >
+                                Support
+                              </button>
                             </div>
-                          )}
-                        </td>
-                        <td>{s.subscription?.plan.name ?? 'Unassigned'}</td>
-                        <td>
-                          {s.subscription ? (
-                            <span className="small">
-                              <span className="badge text-bg-secondary me-1">{s.subscription.status}</span>
-                              {s.subscription.endsAt ? new Date(s.subscription.endsAt).toLocaleDateString() : 'No expiry'}
-                            </span>
-                          ) : '—'}
-                        </td>
-                        <td className="small">
-                          {s.usage?.students ?? 0} / {s.subscription?.plan.maxStudents ?? '∞'} students
-                          <br />
-                          {s.usage?.staff ?? 0} / {s.subscription?.plan.maxStaff ?? '∞'} staff
-                        </td>
-                        <td>{s.status}</td>
-                        <td>
-                          <div className="d-flex flex-wrap gap-1">
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-secondary py-0"
-                              onClick={() => toggleStatus.mutate({ id: s.id, status: s.status === 'active' ? 'suspended' : 'active' })}
-                            >
-                              {s.status === 'active' ? 'Suspend' : 'Activate'}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-primary py-0"
-                              onClick={() => setSubEditorSchoolId(subEditorSchoolId === s.id ? null : s.id)}
-                            >
-                              Plan
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-secondary py-0"
-                              onClick={() => setEditSchoolId(editSchoolId === s.id ? null : s.id)}
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-warning py-0"
-                              onClick={() => setGrantSchoolId(grantSchoolId === s.id ? null : s.id)}
-                            >
-                              Support
-                            </button>
-                          </div>
+                          </td>
+                        </tr>
+                        {(editSchoolId === s.id || subEditorSchoolId === s.id || grantSchoolId === s.id) && (
+                          <tr>
+                            <td colSpan={6} className="bg-body-tertiary">
+                              {editSchoolId === s.id && (
+                                <form
+                                  className="d-flex flex-wrap gap-2 align-items-center py-1"
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const fd = new FormData(e.currentTarget);
+                                    updateSchool.mutate({
+                                      id: s.id,
+                                      name: String(fd.get('name') ?? ''),
+                                      slug: String(fd.get('slug') ?? ''),
+                                      timezone: String(fd.get('timezone') ?? 'Asia/Kolkata'),
+                                      currency: String(fd.get('currency') ?? 'INR'),
+                                    });
+                                  }}
+                                >
+                                  <input name="name" className="form-control form-control-sm w-auto" defaultValue={s.name} required />
+                                  <input name="slug" className="form-control form-control-sm w-auto" defaultValue={s.slug} required />
+                                  <input name="timezone" className="form-control form-control-sm w-auto" defaultValue={s.timezone ?? 'Asia/Kolkata'} required />
+                                  <input name="currency" className="form-control form-control-sm w-auto" style={{ maxWidth: 70 }} maxLength={3} defaultValue={s.currency ?? 'INR'} required />
+                                  <button type="submit" className="btn btn-sm btn-primary py-0" disabled={updateSchool.isPending}>Save</button>
+                                </form>
+                              )}
 
-                          {editSchoolId === s.id && (
-                            <form
-                              className="d-flex flex-wrap gap-1 mt-2"
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                const fd = new FormData(e.currentTarget);
-                                updateSchool.mutate({
-                                  id: s.id,
-                                  name: String(fd.get('name') ?? ''),
-                                  slug: String(fd.get('slug') ?? ''),
-                                  timezone: String(fd.get('timezone') ?? 'Asia/Kolkata'),
-                                  currency: String(fd.get('currency') ?? 'INR'),
-                                });
-                              }}
-                            >
-                              <input name="name" className="form-control form-control-sm w-auto" defaultValue={s.name} required />
-                              <input name="slug" className="form-control form-control-sm w-auto" defaultValue={s.slug} required />
-                              <input name="timezone" className="form-control form-control-sm w-auto" defaultValue={s.timezone ?? 'Asia/Kolkata'} required />
-                              <input name="currency" className="form-control form-control-sm w-auto" style={{ maxWidth: 70 }} maxLength={3} defaultValue={s.currency ?? 'INR'} required />
-                              <button type="submit" className="btn btn-sm btn-primary py-0" disabled={updateSchool.isPending}>Save</button>
-                            </form>
-                          )}
+                              {subEditorSchoolId === s.id && (
+                                <form
+                                  className="d-flex flex-wrap gap-2 align-items-center py-1"
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const fd = new FormData(e.currentTarget);
+                                    const rawDate = String(fd.get('endsAt') ?? '').trim();
+                                    updateSubscription.mutate({
+                                      id: s.id,
+                                      planId: String(fd.get('planId') ?? ''),
+                                      status: String(fd.get('status') ?? 'active'),
+                                      endsAt: rawDate ? new Date(`${rawDate}T23:59:59.999Z`).toISOString() : null,
+                                    });
+                                  }}
+                                >
+                                  <select name="planId" className="form-select form-select-sm w-auto" defaultValue={s.subscription?.planId ?? ''} required>
+                                    <option value="" disabled>Select plan...</option>
+                                    {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                  </select>
+                                  <select name="status" className="form-select form-select-sm w-auto" defaultValue={s.subscription?.status ?? 'active'}>
+                                    <option value="trial">trial</option>
+                                    <option value="active">active</option>
+                                    <option value="past_due">past_due</option>
+                                    <option value="cancelled">cancelled</option>
+                                  </select>
+                                  <input
+                                    name="endsAt"
+                                    type="date"
+                                    className="form-control form-control-sm w-auto"
+                                    defaultValue={s.subscription?.endsAt ? s.subscription.endsAt.slice(0, 10) : ''}
+                                  />
+                                  <button type="submit" className="btn btn-sm btn-primary py-0">Save</button>
+                                </form>
+                              )}
 
-                          {subEditorSchoolId === s.id && (
-                            <form
-                              className="d-flex flex-wrap gap-1 mt-2"
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                const fd = new FormData(e.currentTarget);
-                                const rawDate = String(fd.get('endsAt') ?? '').trim();
-                                updateSubscription.mutate({
-                                  id: s.id,
-                                  planId: String(fd.get('planId') ?? ''),
-                                  status: String(fd.get('status') ?? 'active'),
-                                  endsAt: rawDate ? new Date(`${rawDate}T23:59:59.999Z`).toISOString() : null,
-                                });
-                              }}
-                            >
-                              <select name="planId" className="form-select form-select-sm w-auto" defaultValue={s.subscription?.planId ?? ''} required>
-                                <option value="" disabled>Select plan...</option>
-                                {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                              </select>
-                              <select name="status" className="form-select form-select-sm w-auto" defaultValue={s.subscription?.status ?? 'active'}>
-                                <option value="trial">trial</option>
-                                <option value="active">active</option>
-                                <option value="past_due">past_due</option>
-                                <option value="cancelled">cancelled</option>
-                              </select>
-                              <input
-                                name="endsAt"
-                                type="date"
-                                className="form-control form-control-sm w-auto"
-                                defaultValue={s.subscription?.endsAt ? s.subscription.endsAt.slice(0, 10) : ''}
-                              />
-                              <button type="submit" className="btn btn-sm btn-primary py-0">Save</button>
-                            </form>
-                          )}
-
-                          {grantSchoolId === s.id && (
-                            <form
-                              className="d-flex flex-wrap gap-1 mt-2"
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                const fd = new FormData(e.currentTarget);
-                                createSupportGrant.mutate({
-                                  id: s.id,
-                                  reason: String(fd.get('reason') ?? ''),
-                                  durationMinutes: Number(fd.get('durationMinutes') ?? 60),
-                                });
-                              }}
-                            >
-                              <input name="reason" className="form-control form-control-sm w-auto" placeholder="Audit reason (min 5 chars)" minLength={5} required />
-                              <input name="durationMinutes" type="number" min={5} max={1440} defaultValue={60} className="form-control form-control-sm w-auto" style={{ maxWidth: 90 }} />
-                              <button type="submit" className="btn btn-sm btn-warning py-0">Grant</button>
-                            </form>
-                          )}
-                        </td>
-                      </tr>
+                              {grantSchoolId === s.id && (
+                                <form
+                                  className="d-flex flex-wrap gap-2 align-items-center py-1"
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const fd = new FormData(e.currentTarget);
+                                    createSupportGrant.mutate({
+                                      id: s.id,
+                                      reason: String(fd.get('reason') ?? ''),
+                                      durationMinutes: Number(fd.get('durationMinutes') ?? 60),
+                                    });
+                                  }}
+                                >
+                                  <input name="reason" className="form-control form-control-sm w-auto" placeholder="Audit reason (min 5 chars)" minLength={5} required />
+                                  <input name="durationMinutes" type="number" min={5} max={1440} defaultValue={60} className="form-control form-control-sm w-auto" style={{ maxWidth: 90 }} />
+                                  <button type="submit" className="btn btn-sm btn-warning py-0">Grant</button>
+                                </form>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -584,50 +591,56 @@ export function PlatformPage() {
                   </thead>
                   <tbody>
                     {plans.map((p) => (
-                      <tr key={p.id}>
-                        <td><code>{p.code}</code></td>
-                        <td>{p.name}</td>
-                        <td>₹{p.priceMonthlyInr}</td>
-                        <td className="small">{p.maxStudents} students / {p.maxStaff} staff</td>
-                        <td className="small">{p.enabledModulesJson.join(', ')}</td>
-                        <td><span className={`badge ${p.isActive ? 'text-bg-success' : 'text-bg-secondary'}`}>{p.isActive ? 'Active' : 'Inactive'}</span></td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-primary py-0"
-                            onClick={() => setEditPlanId(editPlanId === p.id ? null : p.id)}
-                          >
-                            Edit
-                          </button>
-                          {editPlanId === p.id && (
-                            <form
-                              className="d-flex flex-wrap gap-1 mt-2"
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                const fd = new FormData(e.currentTarget);
-                                updatePlan.mutate({
-                                  id: p.id,
-                                  name: String(fd.get('name') ?? p.name),
-                                  priceMonthlyInr: Number(fd.get('priceMonthlyInr') ?? p.priceMonthlyInr),
-                                  maxStudents: Number(fd.get('maxStudents') ?? p.maxStudents),
-                                  maxStaff: Number(fd.get('maxStaff') ?? p.maxStaff),
-                                  isActive: fd.get('isActive') === 'true',
-                                });
-                              }}
+                      <Fragment key={p.id}>
+                        <tr>
+                          <td><code>{p.code}</code></td>
+                          <td>{p.name}</td>
+                          <td>₹{p.priceMonthlyInr}</td>
+                          <td className="small">{p.maxStudents} students / {p.maxStaff} staff</td>
+                          <td className="small">{p.enabledModulesJson.join(', ')}</td>
+                          <td><span className={`badge ${p.isActive ? 'text-bg-success' : 'text-bg-secondary'}`}>{p.isActive ? 'Active' : 'Inactive'}</span></td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-primary py-0"
+                              onClick={() => setEditPlanId(editPlanId === p.id ? null : p.id)}
                             >
-                              <input name="name" className="form-control form-control-sm w-auto" defaultValue={p.name} required />
-                              <input name="priceMonthlyInr" type="number" min={0} step="0.01" className="form-control form-control-sm w-auto" style={{ maxWidth: 95 }} defaultValue={p.priceMonthlyInr} required />
-                              <input name="maxStudents" type="number" min={1} className="form-control form-control-sm w-auto" style={{ maxWidth: 95 }} defaultValue={p.maxStudents} required />
-                              <input name="maxStaff" type="number" min={1} className="form-control form-control-sm w-auto" style={{ maxWidth: 85 }} defaultValue={p.maxStaff} required />
-                              <select name="isActive" className="form-select form-select-sm w-auto" defaultValue={String(p.isActive)}>
-                                <option value="true">Active</option>
-                                <option value="false">Inactive</option>
-                              </select>
-                              <button type="submit" className="btn btn-sm btn-primary py-0" disabled={updatePlan.isPending}>Save</button>
-                            </form>
-                          )}
-                        </td>
-                      </tr>
+                              Edit
+                            </button>
+                          </td>
+                        </tr>
+                        {editPlanId === p.id && (
+                          <tr>
+                            <td colSpan={7} className="bg-body-tertiary">
+                              <form
+                                className="d-flex flex-wrap gap-2 align-items-center py-1"
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const fd = new FormData(e.currentTarget);
+                                  updatePlan.mutate({
+                                    id: p.id,
+                                    name: String(fd.get('name') ?? p.name),
+                                    priceMonthlyInr: Number(fd.get('priceMonthlyInr') ?? p.priceMonthlyInr),
+                                    maxStudents: Number(fd.get('maxStudents') ?? p.maxStudents),
+                                    maxStaff: Number(fd.get('maxStaff') ?? p.maxStaff),
+                                    isActive: fd.get('isActive') === 'true',
+                                  });
+                                }}
+                              >
+                                <input name="name" className="form-control form-control-sm w-auto" defaultValue={p.name} required />
+                                <input name="priceMonthlyInr" type="number" min={0} step="0.01" className="form-control form-control-sm w-auto" style={{ maxWidth: 95 }} defaultValue={p.priceMonthlyInr} required />
+                                <input name="maxStudents" type="number" min={1} className="form-control form-control-sm w-auto" style={{ maxWidth: 95 }} defaultValue={p.maxStudents} required />
+                                <input name="maxStaff" type="number" min={1} className="form-control form-control-sm w-auto" style={{ maxWidth: 85 }} defaultValue={p.maxStaff} required />
+                                <select name="isActive" className="form-select form-select-sm w-auto" defaultValue={String(p.isActive)}>
+                                  <option value="true">Active</option>
+                                  <option value="false">Inactive</option>
+                                </select>
+                                <button type="submit" className="btn btn-sm btn-primary py-0" disabled={updatePlan.isPending}>Save</button>
+                              </form>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
