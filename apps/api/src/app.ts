@@ -41,7 +41,8 @@ import { publicWebsiteRouter, websiteAdminRouter } from './modules/website/websi
 export function createApp() {
   const app = express();
 
-  app.set('trust proxy', ['loopback', 'linklocal', 'uniquelocal']);
+  // Trust the immediate reverse-proxy hop (e.g. Render edge LB) without trusting arbitrary X-Forwarded-For chains.
+  app.set('trust proxy', 1);
   app.use(attachRequestId);
   app.use(httpLogger);
   app.use(helmet());
