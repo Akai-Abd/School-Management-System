@@ -9,8 +9,10 @@ const AcademicPage = lazy(() => import('./features/academic/AcademicPage').then(
 const AccountingPage = lazy(() => import('./features/accounting/AccountingPage').then((m) => ({ default: m.AccountingPage })));
 const AttendancePage = lazy(() => import('./features/attendance/AttendancePage').then((m) => ({ default: m.AttendancePage })));
 const ForgotPasswordPage = lazy(() => import('./features/auth/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
+const FaqPage = lazy(() => import('./features/auth/FaqPage').then((m) => ({ default: m.FaqPage })));
 const LoginPage = lazy(() => import('./features/auth/LoginPage').then((m) => ({ default: m.LoginPage })));
 const ResetPasswordPage = lazy(() => import('./features/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const UserGuidePage = lazy(() => import('./features/auth/UserGuidePage').then((m) => ({ default: m.UserGuidePage })));
 const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const ExamsPage = lazy(() => import('./features/exams/ExamsPage').then((m) => ({ default: m.ExamsPage })));
 const FeesPage = lazy(() => import('./features/fees/FeesPage').then((m) => ({ default: m.FeesPage })));
@@ -48,6 +50,8 @@ export function App() {
     <Suspense fallback={<LoadingState label="Loading page..." />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/guide" element={<UserGuidePage />} />
+        <Route path="/faq" element={<FaqPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/accept-invite" element={<AcceptInvitePage />} />

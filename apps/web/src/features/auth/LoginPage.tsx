@@ -175,6 +175,17 @@ export function LoginPage() {
           {isSubmitting ? 'Signing in...' : 'Sign In'}{' '}
           <i className="bi bi-arrow-right ms-1" aria-hidden="true" />
         </button>
+
+        <div className="auth-links mt-3">
+          <Link to="/guide">
+            <i className="bi bi-book me-1" aria-hidden="true" />
+            User Guide &amp; Roles
+          </Link>
+          <Link to="/faq">
+            <i className="bi bi-question-circle me-1" aria-hidden="true" />
+            FAQ
+          </Link>
+        </div>
       </form>
 
       {demoConfig.data?.quickSigninEnabled && (

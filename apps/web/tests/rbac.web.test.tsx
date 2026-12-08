@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcceptInvitePage } from '../src/features/auth/AcceptInvitePage';
+import { FaqPage } from '../src/features/auth/FaqPage';
+import { LoginPage } from '../src/features/auth/LoginPage';
+import { UserGuidePage } from '../src/features/auth/UserGuidePage';
 import { AttendancePage } from '../src/features/attendance/AttendancePage';
 import { ExamsPage } from '../src/features/exams/ExamsPage';
 import { FeesPage } from '../src/features/fees/FeesPage';
@@ -201,5 +204,22 @@ describe('RBAC UI gating', () => {
     expect(html).toContain('My Assigned Routes');
     expect(html).not.toContain('Vehicles &amp; Compliance');
     expect(html).not.toContain('Create Route, Drivers &amp; Stops');
+  });
+
+  it('should link User Guide and FAQ from LoginPage and render all system roles', () => {
+    const qc = new QueryClient();
+    const loginHtml = renderWithQuery(qc, <LoginPage />);
+    expect(loginHtml).toContain('href="/guide"');
+    expect(loginHtml).toContain('href="/faq"');
+
+    const guideHtml = renderWithQuery(qc, <UserGuidePage />);
+    for (const role of ['super_admin', 'school_admin', 'teacher', 'parent', 'student', 'accountant', 'librarian', 'driver', 'hostel_warden']) {
+      expect(guideHtml).toContain(role);
+    }
+    expect(guideHtml).toContain('online_exams');
+
+    const faqHtml = renderWithQuery(qc, <FaqPage />);
+    expect(faqHtml).toContain('Frequently Asked Questions');
+    expect(faqHtml).toContain('Invalid request origin');
   });
 });

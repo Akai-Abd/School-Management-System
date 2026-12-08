@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { ThemeToggle } from '../../components/ThemeToggle';
 
 interface AuthCardLayoutProps {
   title: string;
   subtitle: string;
   narrow?: boolean;
+  wide?: boolean;
   split?: boolean;
   children: ReactNode;
 }
@@ -15,7 +17,7 @@ const AUTH_HIGHLIGHTS = [
   { icon: 'bi-buildings text-success', title: 'Multi-Campus Portal', text: 'Library, transport, hostel, and role-based access control.' },
 ];
 
-export function AuthCardLayout({ title, subtitle, narrow = false, split = false, children }: AuthCardLayoutProps) {
+export function AuthCardLayout({ title, subtitle, narrow = false, wide = false, split = false, children }: AuthCardLayoutProps) {
   const cardBody = (
     <>
       <ThemeToggle className="auth-theme-toggle" />
@@ -31,7 +33,10 @@ export function AuthCardLayout({ title, subtitle, narrow = false, split = false,
       {children}
 
       <div className="auth-footer">
-        <div>
+        <div className="d-flex flex-wrap justify-content-center gap-3">
+          <Link to="/login" style={{ color: 'var(--primary)', fontWeight: 600 }}>Sign In</Link>
+          <Link to="/guide" style={{ color: 'var(--primary)', fontWeight: 600 }}>User Guide &amp; Roles</Link>
+          <Link to="/faq" style={{ color: 'var(--primary)', fontWeight: 600 }}>FAQ</Link>
           <a href="/public" style={{ color: 'var(--primary)', fontWeight: 600 }}>
             Visit Public School Website
           </a>
@@ -43,7 +48,7 @@ export function AuthCardLayout({ title, subtitle, narrow = false, split = false,
 
   return (
     <div className="auth-body">
-      <div className={`auth-card${narrow ? ' auth-narrow' : ''}${split ? ' auth-split' : ''}`}>
+      <div className={`auth-card${narrow ? ' auth-narrow' : ''}${wide ? ' auth-wide' : ''}${split ? ' auth-split' : ''}`}>
         {split ? (
           <>
             <aside className="auth-aside">

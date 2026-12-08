@@ -443,6 +443,7 @@ a { text-decoration: none; }
 }
 .auth-theme-toggle { position: absolute; top: 18px; right: 18px; }
 .auth-card.auth-narrow { max-width: 460px; }
+.auth-card.auth-wide { max-width: 1000px; }
 .auth-brand { text-align: center; margin-bottom: 20px; }
 .auth-brand img { width: 58px; height: 58px; margin-bottom: 8px; }
 .auth-brand .auth-name { font-size: 1.5rem; font-weight: 800; letter-spacing: -.01em; color: #0f172a; }
