@@ -27,8 +27,11 @@ import {
   createRouteSchema,
   createSectionSchema,
   createStaffSchema,
+  assignClassTeacherSchema,
+  assignSubjectTeacherSchema,
   createSubjectSchema,
   createTimetableEntrySchema,
+  createUserSchema,
   generatePayrollRunSchema,
   postPayrollRunSchema,
   sendFeeRemindersSchema,
@@ -50,6 +53,7 @@ import {
   updateRoleSchema,
   updateSchoolModulesSchema,
   updateSchoolSettingsSchema,
+  updateStaffSchema,
   updateUserRolesSchema,
 } from '@school-erp/contracts';
 import { z } from 'zod';
@@ -237,6 +241,26 @@ export function buildOpenApiDocument() {
   });
 
   registry.registerPath({
+    method: 'post',
+    path: '/api/v1/users',
+    tags: ['Users'],
+    summary: 'Create active school user directly with password',
+    security: [{ sessionCookie: [] }],
+    request: { body: { content: { 'application/json': { schema: createUserSchema } } } },
+    responses: { 201: { description: 'User created' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/users/invites/{id}',
+    tags: ['Users'],
+    summary: 'Revoke pending user invitation',
+    security: [{ sessionCookie: [] }],
+    request: { params: z.object({ id: z.string().uuid() }) },
+    responses: { 200: { description: 'Invitation revoked' } },
+  });
+
+  registry.registerPath({
     method: 'patch',
     path: '/api/v1/users/{membershipId}/roles',
     tags: ['Users'],
@@ -334,6 +358,48 @@ export function buildOpenApiDocument() {
     security: [{ sessionCookie: [] }],
     request: { body: { content: { 'application/json': { schema: createStaffSchema } } } },
     responses: { 201: { description: 'Staff created' } },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/staff/{id}',
+    tags: ['Staff'],
+    summary: 'Update staff member and teacher profile',
+    security: [{ sessionCookie: [] }],
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+      body: { content: { 'application/json': { schema: updateStaffSchema } } },
+    },
+    responses: { 200: { description: 'Staff updated' } },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/staff/assignments',
+    tags: ['Staff'],
+    summary: 'List class teacher and subject teacher assignments',
+    security: [{ sessionCookie: [] }],
+    responses: { 200: { description: 'Teacher assignments' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/staff/class-teachers',
+    tags: ['Staff'],
+    summary: 'Assign class teacher to section',
+    security: [{ sessionCookie: [] }],
+    request: { body: { content: { 'application/json': { schema: assignClassTeacherSchema } } } },
+    responses: { 201: { description: 'Assigned' } },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/staff/teacher-assignments',
+    tags: ['Staff'],
+    summary: 'Assign subject teacher to section',
+    security: [{ sessionCookie: [] }],
+    request: { body: { content: { 'application/json': { schema: assignSubjectTeacherSchema } } } },
+    responses: { 201: { description: 'Assigned' } },
   });
 
   registry.registerPath({
@@ -545,10 +611,40 @@ export function buildOpenApiDocument() {
     method: 'post',
     path: '/api/v1/transport/routes',
     tags: ['Transport'],
-    summary: 'Create transport route and stops',
+    summary: 'Create transport route, drivers, and stops',
     security: [{ sessionCookie: [] }],
     request: { body: { content: { 'application/json': { schema: createRouteSchema } } } },
     responses: { 201: { description: 'Route created' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/transport/routes/{id}',
+    tags: ['Transport'],
+    summary: 'Delete transport route',
+    security: [{ sessionCookie: [] }],
+    request: { params: z.object({ id: z.string().uuid() }) },
+    responses: { 200: { description: 'Route deleted' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/transport/vehicles/{id}',
+    tags: ['Transport'],
+    summary: 'Delete vehicle',
+    security: [{ sessionCookie: [] }],
+    request: { params: z.object({ id: z.string().uuid() }) },
+    responses: { 200: { description: 'Vehicle deleted' } },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/transport/stops/{stopId}',
+    tags: ['Transport'],
+    summary: 'Delete route stop',
+    security: [{ sessionCookie: [] }],
+    request: { params: z.object({ stopId: z.string().uuid() }) },
+    responses: { 200: { description: 'Stop deleted' } },
   });
 
   registry.registerPath({

@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createRouteSchema } from '@school-erp/contracts';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import { generateOpaqueToken, hashToken, SESSION_COOKIE_NAME } from '../src/middleware/auth.js';
@@ -16,6 +17,7 @@ let student2Id = '';
 let adminCookie = '';
 let adminCsrf = '';
 let studentCookie = '';
+const extraUserIds: string[] = [];
 
 describe('Phase 4 library, transport, hostel, and communications', () => {
   beforeAll(async () => {
@@ -118,6 +120,7 @@ describe('Phase 4 library, transport, hostel, and communications', () => {
       await prisma.auditLog.deleteMany({ where: { schoolId } });
       await prisma.transportAttendance.deleteMany({ where: { schoolId } });
       await prisma.transportAssignment.deleteMany({ where: { schoolId } });
+      await prisma.transportRouteDriver.deleteMany({ where: { schoolId } });
       await prisma.routeStop.deleteMany({ where: { schoolId } });
       await prisma.transportRoute.deleteMany({ where: { schoolId } });
       await prisma.vehicle.deleteMany({ where: { schoolId } });
@@ -125,15 +128,20 @@ describe('Phase 4 library, transport, hostel, and communications', () => {
       await prisma.hostelBed.deleteMany({ where: { schoolId } });
       await prisma.hostelRoom.deleteMany({ where: { schoolId } });
       await prisma.hostel.deleteMany({ where: { schoolId } });
-      await prisma.session.deleteMany({ where: { userId: { in: [adminUserId, studentUserId].filter(Boolean) } } });
+      const allUsers = [adminUserId, studentUserId, ...extraUserIds].filter(Boolean);
+      await prisma.session.deleteMany({ where: { userId: { in: allUsers } } });
+      await prisma.userInvitation.deleteMany({ where: { schoolId } });
       await prisma.userRole.deleteMany({ where: { schoolId } });
       await prisma.rolePermission.deleteMany({ where: { schoolId } });
       await prisma.role.deleteMany({ where: { schoolId } });
       await prisma.schoolMembership.deleteMany({ where: { schoolId } });
       await prisma.student.deleteMany({ where: { schoolId } });
+      await prisma.teacherProfile.deleteMany({ where: { schoolId } });
+      await prisma.staffEmploymentHistory.deleteMany({ where: { schoolId } });
       await prisma.staff.deleteMany({ where: { schoolId } });
+      await prisma.documentSequence.deleteMany({ where: { schoolId } });
       await prisma.school.deleteMany({ where: { id: schoolId } });
-      await prisma.user.deleteMany({ where: { id: { in: [adminUserId, studentUserId].filter(Boolean) } } });
+      await prisma.user.deleteMany({ where: { id: { in: allUsers } } });
       await prisma.$disconnect();
     }
   });
@@ -147,6 +155,12 @@ describe('Phase 4 library, transport, hostel, and communications', () => {
   it('should enforce transport vehicle capacity limits (M13-AC2)', () => {
     expect(() => assertVehicleCapacity(40, 39)).not.toThrow();
     expect(() => assertVehicleCapacity(40, 40)).toThrow();
+    expect(
+      createRouteSchema.parse({
+        name: 'Multi Driver Route',
+        driverStaffIds: ['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'],
+      }).driverStaffIds,
+    ).toHaveLength(2);
   });
 
   it('should expose Phase 4 OpenAPI routes and enforce auth', async () => {
@@ -309,5 +323,173 @@ describe('Phase 4 library, transport, hostel, and communications', () => {
     const listAlloc = await request(app).get('/api/v1/hostel/allocations').set('Cookie', adminCookie);
     expect(listAlloc.status).toBe(200);
     expect(listAlloc.body.items[0].studentName).toBe('Aarav Patel');
+  });
+
+  it('should support multi-driver routes, driver route scoping, and end-to-end teacher onboarding', async () => {
+    if (!dbReady) return;
+    const app = createApp();
+    const suffix = `${Date.now()}`;
+
+    // 1. Seed driver & teacher roles and second driver staff
+    const [viewPerm, updatePerm, teacherViewPerm] = await Promise.all([
+      prisma.permission.findUniqueOrThrow({ where: { code: 'transport.view' } }),
+      prisma.permission.findUniqueOrThrow({ where: { code: 'transport.update' } }),
+      prisma.permission.findUniqueOrThrow({ where: { code: 'students.view' } }),
+    ]);
+    const [driverRole, teacherRole, driver2Staff] = await Promise.all([
+      prisma.role.create({ data: { schoolId, key: 'driver', name: 'Driver', isSystem: true } }),
+      prisma.role.create({ data: { schoolId, key: 'teacher', name: 'Teacher', isSystem: true } }),
+      prisma.staff.create({
+        data: {
+          schoolId,
+          employeeCode: `DRV2-${suffix}`,
+          fullName: 'Suresh CoDriver',
+          phone: '9800001111',
+          email: `driver2-${suffix}@school.local`,
+          joiningDate: new Date('2026-01-01'),
+        },
+      }),
+    ]);
+    await prisma.rolePermission.createMany({
+      data: [
+        { schoolId, roleId: driverRole.id, permissionId: viewPerm.id },
+        { schoolId, roleId: driverRole.id, permissionId: updatePerm.id },
+        { schoolId, roleId: teacherRole.id, permissionId: teacherViewPerm.id },
+      ],
+    });
+
+    // 2. Direct user creation links Staff.userId automatically
+    const createDriverRes = await request(app)
+      .post('/api/v1/users')
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({
+        fullName: 'Suresh CoDriver',
+        email: `driver2-${suffix}@school.local`,
+        password: 'StrongPassword123',
+        roleId: driverRole.id,
+        staffId: driver2Staff.id,
+      });
+    expect(createDriverRes.status).toBe(201);
+    extraUserIds.push(createDriverRes.body.user.id);
+    const linkedDriver = await prisma.staff.findUnique({ where: { id: driver2Staff.id } });
+    expect(linkedDriver?.userId).toBe(createDriverRes.body.user.id);
+
+    // 3. Create multi-driver route with 2 drivers
+    const route2Res = await request(app)
+      .post('/api/v1/transport/routes')
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({
+        name: `South Multi ${suffix}`,
+        driverStaffIds: [driverStaffId, driver2Staff.id],
+        stops: [{ name: 'South Gate', stopOrder: 1, pickupTime: '07:40', dropTime: '14:40', monthlyFee: 900 }],
+      });
+    expect(route2Res.status).toBe(201);
+    const route2Id = route2Res.body.id as string;
+
+    const allRoutesRes = await request(app).get('/api/v1/transport/routes').set('Cookie', adminCookie);
+    expect(allRoutesRes.status).toBe(200);
+    const createdRoute2 = allRoutesRes.body.items.find((r: { id: string }) => r.id === route2Id);
+    expect(createdRoute2.drivers).toHaveLength(2);
+
+    // 4. Driver login sees ONLY assigned route and cannot mutate routes
+    const driverLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: `driver2-${suffix}@school.local`, password: 'StrongPassword123', schoolId });
+    expect(driverLogin.status).toBe(200);
+    const rawCookies = driverLogin.headers['set-cookie'];
+    const driverCookie = Array.isArray(rawCookies) ? rawCookies[0]! : (rawCookies ?? '');
+    const driverCsrf = driverLogin.body.csrfToken as string;
+
+    const driverRoutes = await request(app).get('/api/v1/transport/routes').set('Cookie', driverCookie);
+    expect(driverRoutes.status).toBe(200);
+    expect(driverRoutes.body.items.map((r: { id: string }) => r.id)).toEqual([route2Id]);
+
+    const driverForbiddenCreate = await request(app)
+      .post('/api/v1/transport/routes')
+      .set('Cookie', driverCookie)
+      .set('X-CSRF-Token', driverCsrf)
+      .send({ name: 'Unauthorized Route', stops: [] });
+    expect(driverForbiddenCreate.status).toBe(403);
+
+    const northRoute = allRoutesRes.body.items.find((r: { name: string }) => r.name === 'North Express');
+    const driverForbiddenAtt = await request(app)
+      .post('/api/v1/transport/attendance/bulk')
+      .set('Cookie', driverCookie)
+      .set('X-CSRF-Token', driverCsrf)
+      .send({
+        routeId: northRoute.id,
+        travelDate: '2026-12-07',
+        direction: 'pickup',
+        entries: [{ studentId: student2Id, boarded: true }],
+      });
+    expect(driverForbiddenAtt.status).toBe(403);
+
+    // 5. Route delete blocked while student assigned, allowed when empty
+    const delBusy = await request(app)
+      .delete(`/api/v1/transport/routes/${northRoute.id}`)
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf);
+    expect(delBusy.status).toBe(409);
+
+    const delEmpty = await request(app)
+      .delete(`/api/v1/transport/routes/${route2Id}`)
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf);
+    expect(delEmpty.status).toBe(200);
+
+    // 6. Hire teacher, invite, accept-invite auto-links Staff.userId, and PATCH updates teacher profile
+    await prisma.documentSequence.upsert({
+      where: { schoolId_docType_scopeKey: { schoolId, docType: 'employee', scopeKey: 'default' } },
+      update: {},
+      create: { schoolId, docType: 'employee', scopeKey: 'default', prefix: 'EMP-', nextNumber: 1 },
+    });
+    const teacherEmail = `teacher-hire-${suffix}@school.local`;
+    const staffRes = await request(app)
+      .post('/api/v1/staff')
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({
+        fullName: 'Anita Sharma',
+        email: teacherEmail,
+        phone: '9811112222',
+        joiningDate: '2026-06-01',
+        isTeacher: true,
+        specialization: 'Physics',
+        qualifications: 'M.Sc.',
+        experienceYears: 3,
+      });
+    expect(staffRes.status).toBe(201);
+    const teacherStaffId = staffRes.body.id as string;
+
+    const invRes = await request(app)
+      .post('/api/v1/users/invite')
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({ email: teacherEmail, roleId: teacherRole.id });
+    expect(invRes.status).toBe(201);
+    expect(invRes.body.invitePath || invRes.body.devInviteToken).toBeTruthy();
+
+    const token = (invRes.body.devInviteToken as string) ?? new URLSearchParams(invRes.body.invitePath.split('?')[1]).get('token');
+    const acceptRes = await request(app)
+      .post('/api/v1/auth/accept-invite')
+      .send({ token, fullName: 'Anita Sharma', password: 'StrongPassword123' });
+    expect(acceptRes.status).toBe(200);
+
+    const linkedTeacher = await prisma.staff.findUnique({ where: { id: teacherStaffId }, include: { teacherProfile: true } });
+    expect(linkedTeacher?.userId).toBeTruthy();
+    if (linkedTeacher?.userId) extraUserIds.push(linkedTeacher.userId);
+
+    const patchTeacher = await request(app)
+      .patch(`/api/v1/staff/${teacherStaffId}`)
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({ phone: '9899990000', specialization: 'Applied Physics', experienceYears: 4 });
+    expect(patchTeacher.status).toBe(200);
+    const updatedTeacher = await prisma.staff.findUnique({ where: { id: teacherStaffId }, include: { teacherProfile: true } });
+    expect(updatedTeacher?.phone).toBe('9899990000');
+    expect(updatedTeacher?.teacherProfile?.specialization).toBe('Applied Physics');
+    expect(updatedTeacher?.teacherProfile?.experienceYears).toBe(4);
   });
 });

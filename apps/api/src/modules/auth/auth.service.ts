@@ -495,6 +495,20 @@ export async function acceptUserInvitation(input: AcceptInviteInput, requestId?:
       data: { acceptedAt: new Date() },
     });
 
+    // Auto-link any unlinked Staff record in this school with matching email.
+    const matchingStaff = await tx.staff.findFirst({
+      where: {
+        schoolId: invite.schoolId,
+        email: { equals: invite.email, mode: 'insensitive' },
+        userId: null,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (matchingStaff) {
+      await tx.staff.update({ where: { id: matchingStaff.id }, data: { userId: user.id } });
+    }
+
     await tx.auditLog.create({
       data: {
         schoolId: invite.schoolId,

@@ -22,6 +22,7 @@ export function applyTheme(
 }
 
 function readCurrentTheme(): Theme {
+  if (typeof document === 'undefined') return 'light';
   return document.documentElement.dataset.bsTheme === 'dark' ? 'dark' : 'light';
 }
 

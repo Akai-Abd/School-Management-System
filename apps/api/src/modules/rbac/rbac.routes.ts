@@ -1,6 +1,8 @@
+import argon2 from 'argon2';
 import { Router } from 'express';
 import {
   createRoleSchema,
+  createUserSchema,
   inviteUserSchema,
   paginationQuerySchema,
   updateRoleSchema,
@@ -9,6 +11,8 @@ import {
 import { env } from '../../config/env.js';
 import { recordAuditLog } from '../../lib/audit.js';
 import { Errors } from '../../lib/errors.js';
+import { logger } from '../../lib/logger.js';
+import { deliverExternalNotification } from '../../lib/messaging.js';
 import { prisma } from '../../lib/prisma.js';
 import {
   generateOpaqueToken,
@@ -242,7 +246,7 @@ rbacRouter.get('/users', requirePermission('users.view'), validateQuery(paginati
 rbacRouter.post('/users/invite', requireCsrf, requirePermission('users.create'), validateBody(inviteUserSchema), async (req, res, next) => {
   try {
     const schoolId = req.auth!.activeSchoolId!;
-    const { email, roleId } = req.body;
+    const { email, roleId, staffId } = req.body;
 
     const role = await prisma.role.findFirst({
       where: { id: roleId, schoolId, deletedAt: null },
@@ -255,6 +259,11 @@ rbacRouter.post('/users/invite', requireCsrf, requirePermission('users.create'),
       req.auth!.permissions,
       role.rolePermissions.map((rp) => rp.permission.code),
     );
+
+    if (staffId) {
+      const staff = await prisma.staff.findFirst({ where: { id: staffId, schoolId, deletedAt: null }, select: { id: true } });
+      if (!staff) throw Errors.badRequest('Selected staff record not found');
+    }
 
     const rawToken = generateOpaqueToken(32);
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -270,13 +279,31 @@ rbacRouter.post('/users/invite', requireCsrf, requirePermission('users.create'),
       },
     });
 
+    const invitePath = `/accept-invite?token=${encodeURIComponent(rawToken)}`;
+    const inviteUrl = `${env.APP_ORIGIN}${invitePath}`;
+    let emailSent = false;
+    try {
+      await deliverExternalNotification({
+        channel: 'email',
+        recipient: email,
+        title: 'School ERP Account Invitation',
+        body: `You have been invited as ${role.name}. Accept your invitation (valid for 7 days): ${inviteUrl}`,
+      });
+      emailSent = true;
+    } catch (err) {
+      logger.warn(
+        { err: err instanceof Error ? err.message : String(err), requestId: req.requestId },
+        'Invite email delivery skipped or failed; returning copyable invite path to admin',
+      );
+    }
+
     await recordAuditLog({
       schoolId,
       actorUserId: req.auth!.userId,
       action: 'user.invited',
       entityType: 'user_invitation',
       entityId: invite.id,
-      metadata: { email, roleId: role.id },
+      metadata: { email, roleId: role.id, emailSent },
       ipAddress: req.ip,
       requestId: req.requestId,
     });
@@ -286,8 +313,99 @@ rbacRouter.post('/users/invite', requireCsrf, requirePermission('users.create'),
       email: invite.email,
       roleId: invite.roleId,
       expiresAt: invite.expiresAt,
+      emailSent,
+      ...(!emailSent ? { invitePath } : {}),
       ...(env.NODE_ENV !== 'production' ? { devInviteToken: rawToken } : {}),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+rbacRouter.post('/users', requireCsrf, requirePermission('users.create'), validateBody(createUserSchema), async (req, res, next) => {
+  try {
+    const schoolId = req.auth!.activeSchoolId!;
+    const { fullName, email, password, roleId, staffId } = req.body;
+
+    const role = await prisma.role.findFirst({
+      where: { id: roleId, schoolId, deletedAt: null },
+      include: { rolePermissions: { include: { permission: { select: { code: true } } } } },
+    });
+    if (!role) throw Errors.badRequest('Invalid role for this school');
+
+    assertNoPrivilegeEscalation(
+      req.auth!.roles,
+      req.auth!.permissions,
+      role.rolePermissions.map((rp) => rp.permission.code),
+    );
+
+    const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+
+    const result = await prisma.$transaction(async (tx) => {
+      let user = await tx.user.findFirst({ where: { email, deletedAt: null } });
+      if (user) {
+        if (!user.isActive) throw Errors.forbidden('User account is deactivated');
+        const existingMem = await tx.schoolMembership.findUnique({
+          where: { schoolId_userId: { schoolId, userId: user.id } },
+        });
+        if (existingMem) throw Errors.conflict('User is already a member of this school');
+      } else {
+        user = await tx.user.create({
+          data: { email, fullName, passwordHash },
+        });
+      }
+
+      const membership = await tx.schoolMembership.create({
+        data: { schoolId, userId: user.id, status: 'active' },
+      });
+
+      await tx.userRole.create({
+        data: { schoolMembershipId: membership.id, schoolId, roleId: role.id },
+      });
+
+      if (staffId) {
+        const staff = await tx.staff.findFirst({ where: { id: staffId, schoolId, deletedAt: null }, select: { id: true } });
+        if (!staff) throw Errors.badRequest('Selected staff record not found');
+        await tx.staff.update({ where: { id: staff.id }, data: { userId: user.id } });
+      } else {
+        const matchingStaff = await tx.staff.findFirst({
+          where: { schoolId, email: { equals: email, mode: 'insensitive' }, userId: null, deletedAt: null },
+          select: { id: true },
+        });
+        if (matchingStaff) {
+          await tx.staff.update({ where: { id: matchingStaff.id }, data: { userId: user.id } });
+        }
+      }
+
+      return { membershipId: membership.id, user: { id: user.id, email: user.email, fullName: user.fullName } };
+    });
+
+    await recordAuditLog({
+      schoolId,
+      actorUserId: req.auth!.userId,
+      action: 'user.created',
+      entityType: 'school_membership',
+      entityId: result.membershipId,
+      metadata: { email, roleId: role.id },
+      ipAddress: req.ip,
+      requestId: req.requestId,
+    });
+
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+rbacRouter.delete('/users/invites/:id', requireCsrf, requirePermission('users.update'), async (req, res, next) => {
+  try {
+    const schoolId = req.auth!.activeSchoolId!;
+    const inviteId = req.params.id;
+    if (!inviteId) throw Errors.badRequest('Invitation ID is required');
+    const invite = await prisma.userInvitation.findFirst({ where: { id: inviteId, schoolId, acceptedAt: null } });
+    if (!invite) throw Errors.notFound('Pending invitation not found');
+    await prisma.userInvitation.delete({ where: { id: invite.id } });
+    res.json({ deleted: true });
   } catch (err) {
     next(err);
   }

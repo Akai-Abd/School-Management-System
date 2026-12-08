@@ -2,11 +2,13 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import {
   createRoleSchema,
+  createUserSchema,
   inviteUserSchema,
   updateSchoolModulesSchema,
   updateSchoolSettingsSchema,
 } from '@school-erp/contracts';
 import { createApp } from '../src/app.js';
+import { DEFAULT_ROLE_PERMISSION_PREFIXES } from '../src/lib/rbacSeed.js';
 import { requireModule, resolveEnabledModules } from '../src/middleware/auth.js';
 import { isLoginLockedOut } from '../src/modules/auth/auth.service.js';
 import { assertNoPrivilegeEscalation } from '../src/modules/rbac/rbac.routes.js';
@@ -80,6 +82,15 @@ describe('Phase 1 settings, modules, and RBAC guards', () => {
     expect(inviteUserSchema.parse({ email: 'Teacher@School.org', roleId: '00000000-0000-0000-0000-000000000000' }).email).toBe(
       'teacher@school.org',
     );
+    expect(
+      createUserSchema.parse({
+        fullName: 'Priya Teacher',
+        email: 'Priya@School.org',
+        password: 'StrongPassword123',
+        roleId: '00000000-0000-0000-0000-000000000000',
+      }).email,
+    ).toBe('priya@school.org');
+    expect(DEFAULT_ROLE_PERMISSION_PREFIXES.driver).toEqual(['transport.view', 'transport.update']);
   });
 
   it('should expose Phase 1 OpenAPI routes and reject unauthenticated access', async () => {
@@ -90,6 +101,7 @@ describe('Phase 1 settings, modules, and RBAC guards', () => {
     expect(openapi.body.paths['/api/v1/settings']).toBeDefined();
     expect(openapi.body.paths['/api/v1/roles']).toBeDefined();
     expect(openapi.body.paths['/api/v1/users/invite']).toBeDefined();
+    expect(openapi.body.paths['/api/v1/users']).toBeDefined();
     expect(openapi.body.paths['/api/v1/audit-logs']).toBeDefined();
 
     expect((await request(app).get('/api/v1/settings')).status).toBe(401);

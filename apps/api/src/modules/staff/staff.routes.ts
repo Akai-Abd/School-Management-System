@@ -4,7 +4,8 @@ import {
   assignSubjectTeacherSchema,
   createNamedCatalogSchema,
   createStaffSchema,
-  paginationQuerySchema,
+  staffListQuerySchema,
+  updateStaffSchema,
   updateStaffStatusSchema,
 } from '@school-erp/contracts';
 import { recordAuditLog } from '../../lib/audit.js';
@@ -51,13 +52,46 @@ staffRouter.post('/designations', requireCsrf, requirePermission('staff.create')
   }
 });
 
-staffRouter.get('/', requirePermission('staff.view'), validateQuery(paginationQuerySchema), async (req, res, next) => {
+staffRouter.get('/assignments', requirePermission('staff.view'), async (req, res, next) => {
   try {
-    const { page, limit, search } = paginationQuerySchema.parse(req.query);
+    const academicYearId = typeof req.query.academicYearId === 'string' && req.query.academicYearId ? req.query.academicYearId : undefined;
+    const where = academicYearId ? { academicYearId } : {};
+    const [classTeachers, teacherAssignments] = await Promise.all([
+      req.tenantPrisma!.classTeacher.findMany({
+        where,
+        include: {
+          academicYear: { select: { id: true, name: true } },
+          section: { select: { id: true, name: true, schoolClass: { select: { id: true, name: true } } } },
+          staff: { select: { id: true, fullName: true, employeeCode: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      req.tenantPrisma!.teacherAssignment.findMany({
+        where,
+        include: {
+          academicYear: { select: { id: true, name: true } },
+          section: { select: { id: true, name: true, schoolClass: { select: { id: true, name: true } } } },
+          subject: { select: { id: true, name: true, code: true } },
+          staff: { select: { id: true, fullName: true, employeeCode: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+    res.json({ classTeachers, teacherAssignments });
+  } catch (err) {
+    next(err);
+  }
+});
+
+staffRouter.get('/', requirePermission('staff.view'), validateQuery(staffListQuerySchema), async (req, res, next) => {
+  try {
+    const { page, limit, search, isTeacher, status } = staffListQuerySchema.parse(req.query);
     const skip = (page - 1) * limit;
 
     const where = {
       deletedAt: null,
+      ...(isTeacher !== undefined ? { isTeacher: isTeacher === 'true' } : {}),
+      ...(status ? { status } : {}),
       ...(search
         ? {
             OR: [
@@ -75,6 +109,7 @@ staffRouter.get('/', requirePermission('staff.view'), validateQuery(paginationQu
           department: { select: { id: true, name: true } },
           designation: { select: { id: true, name: true } },
           teacherProfile: true,
+          user: { select: { id: true, email: true } },
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -173,6 +208,69 @@ staffRouter.post('/', requireCsrf, requirePermission('staff.create'), validateBo
   }
 });
 
+staffRouter.patch('/:id', requireCsrf, requirePermission('staff.update'), validateBody(updateStaffSchema), async (req, res, next) => {
+  try {
+    const schoolId = req.auth!.activeSchoolId!;
+    const staffId = req.params.id;
+    if (!staffId) throw Errors.badRequest('Staff ID is required');
+    const existing = await req.tenantPrisma!.staff.findFirst({ where: { id: staffId, deletedAt: null } });
+    if (!existing) throw Errors.notFound('Staff member not found');
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const nextIsTeacher = req.body.isTeacher ?? existing.isTeacher;
+      const staff = await tx.staff.update({
+        where: { id: existing.id },
+        data: {
+          ...(req.body.fullName !== undefined ? { fullName: req.body.fullName } : {}),
+          ...(req.body.email !== undefined ? { email: req.body.email } : {}),
+          ...(req.body.phone !== undefined ? { phone: req.body.phone } : {}),
+          ...(req.body.departmentId !== undefined ? { departmentId: req.body.departmentId } : {}),
+          ...(req.body.designationId !== undefined ? { designationId: req.body.designationId } : {}),
+          ...(req.body.isTeacher !== undefined ? { isTeacher: req.body.isTeacher } : {}),
+        },
+      });
+      if (
+        nextIsTeacher &&
+        (req.body.qualifications !== undefined ||
+          req.body.experienceYears !== undefined ||
+          req.body.specialization !== undefined ||
+          req.body.isTeacher === true)
+      ) {
+        await tx.teacherProfile.upsert({
+          where: { staffId: existing.id },
+          update: {
+            ...(req.body.qualifications !== undefined ? { qualifications: req.body.qualifications } : {}),
+            ...(req.body.experienceYears !== undefined ? { experienceYears: req.body.experienceYears } : {}),
+            ...(req.body.specialization !== undefined ? { specialization: req.body.specialization } : {}),
+          },
+          create: {
+            schoolId,
+            staffId: existing.id,
+            qualifications: req.body.qualifications ?? undefined,
+            experienceYears: req.body.experienceYears ?? 0,
+            specialization: req.body.specialization ?? undefined,
+          },
+        });
+      }
+      return staff;
+    });
+
+    await recordAuditLog({
+      schoolId,
+      actorUserId: req.auth!.userId,
+      action: 'staff.updated',
+      entityType: 'staff',
+      entityId: existing.id,
+      metadata: req.body,
+      ipAddress: req.ip,
+      requestId: req.requestId,
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
 staffRouter.patch('/:id/status', requireCsrf, requirePermission('staff.update'), validateBody(updateStaffStatusSchema), async (req, res, next) => {
   try {
     const schoolId = req.auth!.activeSchoolId!;
@@ -264,6 +362,32 @@ staffRouter.post('/teacher-assignments', requireCsrf, requirePermission('staff.u
       data: { schoolId, ...req.body },
     });
     res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+staffRouter.delete('/class-teachers/:id', requireCsrf, requirePermission('staff.update'), async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    if (!id) throw Errors.badRequest('Assignment ID is required');
+    const existing = await req.tenantPrisma!.classTeacher.findFirst({ where: { id } });
+    if (!existing) throw Errors.notFound('Class teacher assignment not found');
+    await req.tenantPrisma!.classTeacher.delete({ where: { id: existing.id } });
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+staffRouter.delete('/teacher-assignments/:id', requireCsrf, requirePermission('staff.update'), async (req, res, next) => {
+  try {
+    const id = req.params.id;
+    if (!id) throw Errors.badRequest('Assignment ID is required');
+    const existing = await req.tenantPrisma!.teacherAssignment.findFirst({ where: { id } });
+    if (!existing) throw Errors.notFound('Subject teacher assignment not found');
+    await req.tenantPrisma!.teacherAssignment.delete({ where: { id: existing.id } });
+    res.json({ deleted: true });
   } catch (err) {
     next(err);
   }

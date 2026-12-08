@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import type { Prisma } from '@prisma/client';
+import { Router, type Request } from 'express';
 import {
   assignTransportSchema,
   bulkTransportAttendanceSchema,
@@ -18,6 +19,43 @@ import { validateBody } from '../../middleware/validate.js';
 export function assertVehicleCapacity(capacity: number, activeAssignments: number): void {
   if (activeAssignments >= capacity) {
     throw Errors.conflict(`Vehicle capacity (${capacity}) reached`);
+  }
+}
+
+async function resolveCallerDriverStaffId(req: Request): Promise<string | null> {
+  const staff = await req.tenantPrisma!.staff.findFirst({
+    where: { userId: req.auth!.userId, deletedAt: null },
+    select: { id: true },
+  });
+  return staff?.id ?? null;
+}
+
+async function syncRouteDrivers(
+  tx: Prisma.TransactionClient,
+  schoolId: string,
+  routeId: string,
+  driverStaffIds: string[],
+): Promise<void> {
+  const uniqueIds = [...new Set(driverStaffIds)];
+  if (uniqueIds.length > 0) {
+    const found = await tx.staff.findMany({
+      where: { id: { in: uniqueIds }, schoolId, deletedAt: null },
+      select: { id: true },
+    });
+    if (found.length !== uniqueIds.length) {
+      throw Errors.badRequest('One or more selected driver staff members were not found');
+    }
+  }
+  await tx.transportRouteDriver.deleteMany({ where: { schoolId, routeId } });
+  if (uniqueIds.length > 0) {
+    await tx.transportRouteDriver.createMany({
+      data: uniqueIds.map((staffId, idx) => ({
+        schoolId,
+        routeId,
+        staffId,
+        isPrimary: idx === 0,
+      })),
+    });
   }
 }
 
@@ -73,7 +111,7 @@ transportRouter.post('/vehicles', requireCsrf, requirePermission('transport.crea
   }
 });
 
-transportRouter.patch('/vehicles/:id', requireCsrf, requirePermission('transport.update'), validateBody(updateVehicleSchema), async (req, res, next) => {
+transportRouter.patch('/vehicles/:id', requireCsrf, requirePermission('transport.create'), validateBody(updateVehicleSchema), async (req, res, next) => {
   try {
     const vehicleId = req.params.id;
     if (!vehicleId) throw Errors.badRequest('Vehicle ID is required');
@@ -119,11 +157,46 @@ transportRouter.patch('/vehicles/:id', requireCsrf, requirePermission('transport
   }
 });
 
+transportRouter.delete('/vehicles/:id', requireCsrf, requirePermission('transport.create'), async (req, res, next) => {
+  try {
+    const vehicleId = req.params.id;
+    if (!vehicleId) throw Errors.badRequest('Vehicle ID is required');
+    const existing = await req.tenantPrisma!.vehicle.findFirst({
+      where: { id: vehicleId },
+      include: { routes: { include: { assignments: { where: { isActive: true }, select: { id: true } } } } },
+    });
+    if (!existing) throw Errors.notFound('Vehicle not found');
+    const activeCount = existing.routes.reduce((sum, r) => sum + r.assignments.length, 0);
+    if (activeCount > 0) {
+      throw Errors.conflict('Cannot delete vehicle while routes assigned to it have active students');
+    }
+    await req.tenantPrisma!.vehicle.delete({ where: { id: existing.id } });
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 transportRouter.get('/routes', requirePermission('transport.view'), async (req, res, next) => {
   try {
+    const isManager = req.auth!.permissions.has('transport.create');
+    const callerDriverStaffId = isManager ? null : await resolveCallerDriverStaffId(req);
+    if (!isManager && !callerDriverStaffId) {
+      return res.json({ items: [] });
+    }
+
     const routes = await req.tenantPrisma!.transportRoute.findMany({
+      where: !isManager && callerDriverStaffId
+        ? {
+            OR: [
+              { routeDrivers: { some: { staffId: callerDriverStaffId } } },
+              { vehicle: { driverStaffId: callerDriverStaffId } },
+            ],
+          }
+        : undefined,
       include: {
         vehicle: true,
+        routeDrivers: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
         stops: { orderBy: { stopOrder: 'asc' } },
         assignments: { where: { isActive: true }, include: { stop: true } },
       },
@@ -132,7 +205,10 @@ transportRouter.get('/routes', requirePermission('transport.view'), async (req, 
 
     const studentIds = [...new Set(routes.flatMap((r) => r.assignments.map((a) => a.studentId)))];
     const driverIds = [
-      ...new Set(routes.map((r) => r.vehicle?.driverStaffId).filter((id): id is string => Boolean(id))),
+      ...new Set([
+        ...routes.map((r) => r.vehicle?.driverStaffId).filter((id): id is string => Boolean(id)),
+        ...routes.flatMap((r) => r.routeDrivers.map((rd) => rd.staffId)),
+      ]),
     ];
 
     const [students, drivers] = await Promise.all([
@@ -155,7 +231,7 @@ transportRouter.get('/routes', requirePermission('transport.view'), async (req, 
       driverIds.length
         ? req.tenantPrisma!.staff.findMany({
             where: { id: { in: driverIds }, deletedAt: null },
-            select: { id: true, fullName: true, phone: true },
+            select: { id: true, fullName: true, phone: true, employeeCode: true },
           })
         : [],
     ]);
@@ -165,11 +241,25 @@ transportRouter.get('/routes', requirePermission('transport.view'), async (req, 
 
     res.json({
       items: routes.map((r) => {
-        const driver = r.vehicle?.driverStaffId ? driverById.get(r.vehicle.driverStaffId) ?? null : null;
+        const vehicleDriver = r.vehicle?.driverStaffId ? driverById.get(r.vehicle.driverStaffId) ?? null : null;
+        const explicitDrivers = r.routeDrivers
+          .map((rd) => {
+            const st = driverById.get(rd.staffId);
+            return st
+              ? { staffId: st.id, fullName: st.fullName, phone: st.phone, employeeCode: st.employeeCode, isPrimary: rd.isPrimary }
+              : null;
+          })
+          .filter((d): d is NonNullable<typeof d> => Boolean(d));
+        const routeDrivers = explicitDrivers.length > 0
+          ? explicitDrivers
+          : vehicleDriver
+            ? [{ staffId: vehicleDriver.id, fullName: vehicleDriver.fullName, phone: vehicleDriver.phone, employeeCode: vehicleDriver.employeeCode, isPrimary: true }]
+            : [];
         return {
           ...r,
+          drivers: routeDrivers,
           vehicle: r.vehicle
-            ? { ...r.vehicle, driverName: driver?.fullName ?? null, driverPhone: driver?.phone ?? null }
+            ? { ...r.vehicle, driverName: vehicleDriver?.fullName ?? null, driverPhone: vehicleDriver?.phone ?? null }
             : null,
           assignments: r.assignments.map((a) => {
             const st = studentById.get(a.studentId);
@@ -198,16 +288,22 @@ transportRouter.post('/routes', requireCsrf, requirePermission('transport.create
       if (!vehicle) throw Errors.badRequest('Selected vehicle not found');
     }
 
-    const created = await prisma.transportRoute.create({
-      data: {
-        schoolId,
-        name: req.body.name,
-        vehicleId: req.body.vehicleId,
-        stops: {
-          create: req.body.stops,
+    const created = await prisma.$transaction(async (tx) => {
+      const route = await tx.transportRoute.create({
+        data: {
+          schoolId,
+          name: req.body.name,
+          vehicleId: req.body.vehicleId,
+          stops: {
+            create: req.body.stops,
+          },
         },
-      },
-      include: { stops: true },
+        include: { stops: true },
+      });
+      if (req.body.driverStaffIds) {
+        await syncRouteDrivers(tx, schoolId, route.id, req.body.driverStaffIds);
+      }
+      return route;
     });
     res.status(201).json(created);
   } catch (err) {
@@ -215,8 +311,9 @@ transportRouter.post('/routes', requireCsrf, requirePermission('transport.create
   }
 });
 
-transportRouter.patch('/routes/:id', requireCsrf, requirePermission('transport.update'), validateBody(updateRouteSchema), async (req, res, next) => {
+transportRouter.patch('/routes/:id', requireCsrf, requirePermission('transport.create'), validateBody(updateRouteSchema), async (req, res, next) => {
   try {
+    const schoolId = req.auth!.activeSchoolId!;
     const routeId = req.params.id;
     if (!routeId) throw Errors.badRequest('Route ID is required');
     const existing = await req.tenantPrisma!.transportRoute.findFirst({
@@ -233,12 +330,18 @@ transportRouter.patch('/routes/:id', requireCsrf, requirePermission('transport.u
       }
     }
 
-    const updated = await req.tenantPrisma!.transportRoute.update({
-      where: { id: existing.id },
-      data: {
-        ...(req.body.name !== undefined ? { name: req.body.name } : {}),
-        ...(req.body.vehicleId !== undefined ? { vehicleId: req.body.vehicleId } : {}),
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const route = await tx.transportRoute.update({
+        where: { id: existing.id },
+        data: {
+          ...(req.body.name !== undefined ? { name: req.body.name } : {}),
+          ...(req.body.vehicleId !== undefined ? { vehicleId: req.body.vehicleId } : {}),
+        },
+      });
+      if (req.body.driverStaffIds !== undefined) {
+        await syncRouteDrivers(tx, schoolId, existing.id, req.body.driverStaffIds);
+      }
+      return route;
     });
     res.json(updated);
   } catch (err) {
@@ -246,7 +349,26 @@ transportRouter.patch('/routes/:id', requireCsrf, requirePermission('transport.u
   }
 });
 
-transportRouter.post('/routes/:id/stops', requireCsrf, requirePermission('transport.update'), validateBody(routeStopInputSchema), async (req, res, next) => {
+transportRouter.delete('/routes/:id', requireCsrf, requirePermission('transport.create'), async (req, res, next) => {
+  try {
+    const routeId = req.params.id;
+    if (!routeId) throw Errors.badRequest('Route ID is required');
+    const existing = await req.tenantPrisma!.transportRoute.findFirst({
+      where: { id: routeId },
+      include: { assignments: { where: { isActive: true }, select: { id: true } } },
+    });
+    if (!existing) throw Errors.notFound('Route not found');
+    if (existing.assignments.length > 0) {
+      throw Errors.conflict('Cannot delete route while active students are assigned');
+    }
+    await req.tenantPrisma!.transportRoute.delete({ where: { id: existing.id } });
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+transportRouter.post('/routes/:id/stops', requireCsrf, requirePermission('transport.create'), validateBody(routeStopInputSchema), async (req, res, next) => {
   try {
     const routeId = req.params.id;
     if (!routeId) throw Errors.badRequest('Route ID is required');
@@ -270,7 +392,7 @@ transportRouter.post('/routes/:id/stops', requireCsrf, requirePermission('transp
   }
 });
 
-transportRouter.patch('/stops/:stopId', requireCsrf, requirePermission('transport.update'), validateBody(updateRouteStopSchema), async (req, res, next) => {
+transportRouter.patch('/stops/:stopId', requireCsrf, requirePermission('transport.create'), validateBody(updateRouteStopSchema), async (req, res, next) => {
   try {
     const stopId = req.params.stopId;
     if (!stopId) throw Errors.badRequest('Stop ID is required');
@@ -288,6 +410,25 @@ transportRouter.patch('/stops/:stopId', requireCsrf, requirePermission('transpor
       },
     });
     res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+transportRouter.delete('/stops/:stopId', requireCsrf, requirePermission('transport.create'), async (req, res, next) => {
+  try {
+    const stopId = req.params.stopId;
+    if (!stopId) throw Errors.badRequest('Stop ID is required');
+    const existing = await req.tenantPrisma!.routeStop.findFirst({
+      where: { id: stopId },
+      include: { assignments: { where: { isActive: true }, select: { id: true } } },
+    });
+    if (!existing) throw Errors.notFound('Route stop not found');
+    if (existing.assignments.length > 0) {
+      throw Errors.conflict('Cannot delete stop while active students are assigned');
+    }
+    await req.tenantPrisma!.routeStop.delete({ where: { id: existing.id } });
+    res.json({ deleted: true });
   } catch (err) {
     next(err);
   }
@@ -327,7 +468,7 @@ transportRouter.post('/assignments', requireCsrf, requirePermission('transport.c
   }
 });
 
-transportRouter.delete('/assignments/:id', requireCsrf, requirePermission('transport.update'), async (req, res, next) => {
+transportRouter.delete('/assignments/:id', requireCsrf, requirePermission('transport.create'), async (req, res, next) => {
   try {
     const assignmentId = req.params.id;
     if (!assignmentId) throw Errors.badRequest('Assignment ID is required');
@@ -377,9 +518,24 @@ transportRouter.post('/attendance/bulk', requireCsrf, requirePermission('transpo
     const { routeId, travelDate, direction, entries } = req.body;
     const route = await req.tenantPrisma!.transportRoute.findFirst({
       where: { id: routeId },
-      include: { assignments: { where: { isActive: true }, select: { studentId: true } } },
+      include: {
+        vehicle: { select: { driverStaffId: true } },
+        routeDrivers: { select: { staffId: true } },
+        assignments: { where: { isActive: true }, select: { studentId: true } },
+      },
     });
     if (!route) throw Errors.notFound('Route not found');
+    if (!req.auth!.permissions.has('transport.create')) {
+      const callerDriverStaffId = await resolveCallerDriverStaffId(req);
+      const isAssignedDriver = Boolean(
+        callerDriverStaffId &&
+          (route.routeDrivers.some((rd) => rd.staffId === callerDriverStaffId) ||
+            route.vehicle?.driverStaffId === callerDriverStaffId),
+      );
+      if (!isAssignedDriver) {
+        throw Errors.forbidden('You can only mark boarding attendance for routes assigned to you');
+      }
+    }
 
     const assignedSet = new Set(route.assignments.map((a) => a.studentId));
     const invalid = entries.filter((e: { studentId: string }) => !assignedSet.has(e.studentId));

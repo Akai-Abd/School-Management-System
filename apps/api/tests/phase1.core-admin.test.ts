@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { admitStudentSchema, createAcademicYearSchema, createStaffSchema } from '@school-erp/contracts';
+import { admitStudentSchema, createAcademicYearSchema, createStaffSchema, staffListQuerySchema, updateStaffSchema } from '@school-erp/contracts';
 import { createApp } from '../src/app.js';
 import { validateTermAgainstYear } from '../src/modules/academic/academic.routes.js';
 import { parseCsvText, validateImportRows } from '../src/modules/imports/imports.routes.js';
@@ -56,6 +56,8 @@ describe('Phase 1 core administration domain & security checks', () => {
     expect(() =>
       createStaffSchema.parse({ fullName: 'A', joiningDate: 'bad-date' }),
     ).toThrow();
+    expect(updateStaffSchema.parse({ fullName: 'Jane Doe', isTeacher: true, experienceYears: 4 }).experienceYears).toBe(4);
+    expect(staffListQuerySchema.parse({ limit: '500', isTeacher: 'true' }).limit).toBe(500);
     expect(() =>
       admitStudentSchema.parse({
         firstName: 'Ali',
@@ -76,6 +78,8 @@ describe('Phase 1 core administration domain & security checks', () => {
     expect(openapi.status).toBe(200);
     expect(openapi.body.paths['/api/v1/academic/years']).toBeDefined();
     expect(openapi.body.paths['/api/v1/staff']).toBeDefined();
+    expect(openapi.body.paths['/api/v1/staff/assignments']).toBeDefined();
+    expect(openapi.body.paths['/api/v1/users']).toBeDefined();
     expect(openapi.body.paths['/api/v1/students']).toBeDefined();
     expect(openapi.body.paths['/api/v1/imports/preview']).toBeDefined();
 

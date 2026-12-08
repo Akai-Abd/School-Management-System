@@ -110,6 +110,11 @@ export function SettingsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRoleId, setInviteRoleId] = useState('');
+  const [inviteLinkOut, setInviteLinkOut] = useState<string | null>(null);
+  const [directUser, setDirectUser] = useState({ fullName: '', email: '', password: '', roleId: '', staffId: '' });
+  const [editingMembershipId, setEditingMembershipId] = useState<string | null>(null);
+  const [editRoleId, setEditRoleId] = useState('');
+  const [editStatus, setEditStatus] = useState<'active' | 'suspended'>('active');
   const [durationMonths, setDurationMonths] = useState<1 | 6 | 12>(1);
   const [contactPhone, setContactPhone] = useState('');
   const [licenseKeyInput, setLicenseKeyInput] = useState('');
@@ -136,6 +141,12 @@ export function SettingsPage() {
     queryKey: ['users'],
     queryFn: () => apiFetch<UsersResponse>('/api/v1/users'),
     enabled: tab === 'users' && hasPermission('users.view'),
+  });
+
+  const unlinkedStaffQuery = useQuery({
+    queryKey: ['staff', 'users-tab'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; fullName: string; email: string | null; employeeCode: string; userId?: string | null }> }>('/api/v1/staff?limit=500'),
+    enabled: tab === 'users' && hasPermission('users.create') && hasPermission('staff.view'),
   });
 
   const auditQuery = useQuery({
@@ -244,20 +255,68 @@ export function SettingsPage() {
 
   const sendInvite = useMutation({
     mutationFn: () =>
-      apiFetch<{ email: string; devInviteToken?: string }>('/api/v1/users/invite', {
+      apiFetch<{ email: string; emailSent?: boolean; invitePath?: string; devInviteToken?: string }>('/api/v1/users/invite', {
         method: 'POST',
         body: JSON.stringify({ email: inviteEmail, roleId: inviteRoleId }),
       }),
     onSuccess: async (res) => {
       setInviteEmail('');
+      const fullInviteUrl = res.invitePath ? `${window.location.origin}${res.invitePath}` : null;
+      setInviteLinkOut(fullInviteUrl);
       setNotice(
-        res.devInviteToken
-          ? `Invitation created for ${res.email}. Dev token: ${res.devInviteToken}`
-          : `Invitation sent to ${res.email}.`,
+        res.emailSent
+          ? `Invitation email sent to ${res.email}.`
+          : `Invitation created for ${res.email}. Email delivery is not configured—share the invite link below.`,
       );
       await queryClient.invalidateQueries({ queryKey: ['users'] });
     },
     onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Failed to invite user'),
+  });
+
+  const createUserDirect = useMutation({
+    mutationFn: () =>
+      apiFetch('/api/v1/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          fullName: directUser.fullName,
+          email: directUser.email,
+          password: directUser.password,
+          roleId: directUser.roleId,
+          ...(directUser.staffId ? { staffId: directUser.staffId } : {}),
+        }),
+      }),
+    onSuccess: async () => {
+      setDirectUser({ fullName: '', email: '', password: '', roleId: '', staffId: '' });
+      setNotice('User account created and activated.');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
+        queryClient.invalidateQueries({ queryKey: ['staff'] }),
+      ]);
+    },
+    onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Failed to create user'),
+  });
+
+  const revokeInvite = useMutation({
+    mutationFn: (inviteId: string) => apiFetch(`/api/v1/users/invites/${inviteId}`, { method: 'DELETE' }),
+    onSuccess: async () => {
+      setNotice('Invitation revoked.');
+      await queryClient.invalidateQueries({ queryKey: ['users'] });
+    },
+    onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Failed to revoke invite'),
+  });
+
+  const updateUserRoles = useMutation({
+    mutationFn: ({ membershipId, roleId, status }: { membershipId: string; roleId: string; status: 'active' | 'suspended' }) =>
+      apiFetch(`/api/v1/users/${membershipId}/roles`, {
+        method: 'PATCH',
+        body: JSON.stringify({ roleIds: [roleId], status }),
+      }),
+    onSuccess: async () => {
+      setEditingMembershipId(null);
+      setNotice('User role and status updated.');
+      await queryClient.invalidateQueries({ queryKey: ['users'] });
+    },
+    onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Failed to update user'),
   });
 
   const school = settingsQuery.data?.school;
@@ -481,73 +540,282 @@ export function SettingsPage() {
       )}
 
       {tab === 'users' && (
-        <div className="card border-0 shadow-sm p-4">
+        <div className="d-flex flex-column gap-3">
           {hasPermission('users.create') && (
-            <form
-              className="row g-2 mb-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                sendInvite.mutate();
-              }}
-            >
-              <div className="col-md-5">
-                <input
-                  type="email"
-                  className="form-control"
-                  placeholder="Invite user email"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="col-md-4">
-                <select
-                  className="form-select"
-                  value={inviteRoleId}
-                  onChange={(e) => setInviteRoleId(e.target.value)}
-                  required
-                >
-                  <option value="">Select role...</option>
-                  {(rolesQuery.data?.items ?? []).map((r) => (
-                    <option key={r.id} value={r.id}>{r.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="col-md-3">
-                <button type="submit" className="btn btn-primary w-100" disabled={sendInvite.isPending}>
-                  Send Invite
-                </button>
-              </div>
-            </form>
-          )}
-          {usersQuery.isLoading ? (
-            <LoadingState label="Loading users..." />
-          ) : !usersQuery.data?.items.length ? (
-            <EmptyState title="No Users" description="No active school members found." />
-          ) : (
-            <div className="table-responsive">
-              <table className="table table-sm mb-0">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Email</th>
-                    <th>Roles</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {usersQuery.data.items.map((u) => (
-                    <tr key={u.membershipId}>
-                      <td>{u.user.fullName}</td>
-                      <td>{u.user.email}</td>
-                      <td>{u.roles.map((r) => r.name).join(', ') || '—'}</td>
-                      <td><span className={`badge ${u.status === 'active' ? 'text-bg-success' : 'text-bg-secondary'}`}>{u.status}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="card border-0 shadow-sm p-4">
+              <h2 className="h6 mb-3">Send User Invitation Link</h2>
+              <form
+                className="row g-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  sendInvite.mutate();
+                }}
+              >
+                <div className="col-md-5">
+                  <input
+                    type="email"
+                    className="form-control"
+                    placeholder="Invite user email"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="col-md-4">
+                  <select
+                    className="form-select"
+                    value={inviteRoleId}
+                    onChange={(e) => setInviteRoleId(e.target.value)}
+                    required
+                  >
+                    <option value="">Select role...</option>
+                    {(rolesQuery.data?.items ?? []).map((r) => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="col-md-3">
+                  <button type="submit" className="btn btn-primary w-100" disabled={sendInvite.isPending}>
+                    Send Invite
+                  </button>
+                </div>
+              </form>
+
+              {inviteLinkOut && (
+                <div className="alert alert-warning py-2 mt-3 mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+                  <span className="text-break">Invite Link: <code>{inviteLinkOut}</code></span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-dark py-0"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(inviteLinkOut);
+                      setNotice('Invite link copied.');
+                    }}
+                  >
+                    Copy Link
+                  </button>
+                </div>
+              )}
+
+              <hr className="my-4" />
+              <h2 className="h6 mb-3">Create User Login Directly (No Email Needed)</h2>
+              <form
+                className="row g-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  createUserDirect.mutate();
+                }}
+              >
+                <div className="col-md-3">
+                  <input
+                    className="form-control form-control-sm"
+                    placeholder="Full Name"
+                    value={directUser.fullName}
+                    onChange={(e) => setDirectUser((p) => ({ ...p, fullName: e.target.value }))}
+                    required
+                  />
+                </div>
+                <div className="col-md-3">
+                  <input
+                    type="email"
+                    className="form-control form-control-sm"
+                    placeholder="Email"
+                    value={directUser.email}
+                    onChange={(e) => setDirectUser((p) => ({ ...p, email: e.target.value }))}
+                    required
+                  />
+                </div>
+                <div className="col-md-2">
+                  <input
+                    type="password"
+                    minLength={10}
+                    className="form-control form-control-sm"
+                    placeholder="Password (10+ chars)"
+                    value={directUser.password}
+                    onChange={(e) => setDirectUser((p) => ({ ...p, password: e.target.value }))}
+                    required
+                  />
+                </div>
+                <div className="col-md-2">
+                  <select
+                    className="form-select form-select-sm"
+                    value={directUser.roleId}
+                    onChange={(e) => setDirectUser((p) => ({ ...p, roleId: e.target.value }))}
+                    required
+                  >
+                    <option value="">Role...</option>
+                    {(rolesQuery.data?.items ?? []).map((r) => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="col-md-2">
+                  <select
+                    className="form-select form-select-sm"
+                    value={directUser.staffId}
+                    onChange={(e) => {
+                      const st = (unlinkedStaffQuery.data?.items ?? []).find((x) => x.id === e.target.value);
+                      setDirectUser((p) => ({
+                        ...p,
+                        staffId: e.target.value,
+                        fullName: p.fullName || st?.fullName || '',
+                        email: p.email || st?.email || '',
+                      }));
+                    }}
+                    aria-label="Link staff record"
+                  >
+                    <option value="">Link Staff (opt.)</option>
+                    {(unlinkedStaffQuery.data?.items ?? [])
+                      .filter((st) => !st.userId)
+                      .map((st) => (
+                        <option key={st.id} value={st.id}>{st.employeeCode} - {st.fullName}</option>
+                      ))}
+                  </select>
+                </div>
+                <div className="col-12 mt-2">
+                  <button type="submit" className="btn btn-sm btn-outline-primary" disabled={createUserDirect.isPending}>
+                    Create Active User
+                  </button>
+                </div>
+              </form>
             </div>
           )}
+
+          <div className="card border-0 shadow-sm p-4">
+            <h2 className="h6 mb-3">Active School Users</h2>
+            {usersQuery.isLoading ? (
+              <LoadingState label="Loading users..." />
+            ) : !usersQuery.data?.items.length ? (
+              <EmptyState title="No Users" description="No active school members found." />
+            ) : (
+              <div className="table-responsive">
+                <table className="table table-sm align-middle mb-0">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Email</th>
+                      <th>Roles</th>
+                      <th>Status</th>
+                      {hasPermission('users.update') && <th>Action</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {usersQuery.data.items.map((u) => (
+                      <tr key={u.membershipId}>
+                        <td>{u.user.fullName}</td>
+                        <td>{u.user.email}</td>
+                        <td>
+                          {editingMembershipId === u.membershipId ? (
+                            <select
+                              className="form-select form-select-sm"
+                              value={editRoleId}
+                              onChange={(e) => setEditRoleId(e.target.value)}
+                            >
+                              {(rolesQuery.data?.items ?? []).map((r) => (
+                                <option key={r.id} value={r.id}>{r.name}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            u.roles.map((r) => r.name).join(', ') || '—'
+                          )}
+                        </td>
+                        <td>
+                          {editingMembershipId === u.membershipId ? (
+                            <select
+                              className="form-select form-select-sm"
+                              value={editStatus}
+                              onChange={(e) => setEditStatus(e.target.value as 'active' | 'suspended')}
+                            >
+                              <option value="active">active</option>
+                              <option value="suspended">suspended</option>
+                            </select>
+                          ) : (
+                            <span className={`badge ${u.status === 'active' ? 'text-bg-success' : 'text-bg-secondary'}`}>{u.status}</span>
+                          )}
+                        </td>
+                        {hasPermission('users.update') && (
+                          <td>
+                            {editingMembershipId === u.membershipId ? (
+                              <div className="d-flex gap-1">
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-primary py-0"
+                                  onClick={() =>
+                                    updateUserRoles.mutate({
+                                      membershipId: u.membershipId,
+                                      roleId: editRoleId,
+                                      status: editStatus,
+                                    })
+                                  }
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-secondary py-0"
+                                  onClick={() => setEditingMembershipId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-secondary py-0"
+                                onClick={() => {
+                                  setEditingMembershipId(u.membershipId);
+                                  setEditRoleId(u.roles[0]?.id ?? rolesQuery.data?.items[0]?.id ?? '');
+                                  setEditStatus(u.status === 'suspended' ? 'suspended' : 'active');
+                                }}
+                              >
+                                Edit
+                              </button>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {(usersQuery.data?.pendingInvites.length ?? 0) > 0 && (
+              <div className="mt-4">
+                <h3 className="h6 mb-2">Pending Invitations</h3>
+                <div className="table-responsive">
+                  <table className="table table-sm mb-0">
+                    <thead>
+                      <tr><th>Email</th><th>Role</th><th>Expires</th>{hasPermission('users.update') && <th>Action</th>}</tr>
+                    </thead>
+                    <tbody>
+                      {usersQuery.data!.pendingInvites.map((inv) => {
+                        const roleName = (rolesQuery.data?.items ?? []).find((r) => r.id === inv.roleId)?.name ?? inv.roleId;
+                        return (
+                          <tr key={inv.id}>
+                            <td>{inv.email}</td>
+                            <td>{roleName}</td>
+                            <td className="small text-muted">{new Date(inv.expiresAt).toLocaleDateString()}</td>
+                            {hasPermission('users.update') && (
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-danger py-0"
+                                  onClick={() => revokeInvite.mutate(inv.id)}
+                                >
+                                  Revoke
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

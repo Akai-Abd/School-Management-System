@@ -129,7 +129,15 @@ meRouter.get('/portal', async (req, res, next) => {
       canViewTransport
         ? req.tenantPrisma!.transportAssignment.findMany({
             where: { studentId: { in: studentIds }, isActive: true },
-            include: { route: { include: { vehicle: true } }, stop: true },
+            include: {
+              route: {
+                include: {
+                  vehicle: true,
+                  routeDrivers: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+                },
+              },
+              stop: true,
+            },
           })
         : Promise.resolve([]),
     ]);
@@ -224,7 +232,13 @@ meRouter.get('/portal', async (req, res, next) => {
           transport: (() => {
             const tr = transportByStudentId.get(st.id);
             if (!tr) return null;
-            const driver = tr.route.vehicle?.driverStaffId ? staffById.get(tr.route.vehicle.driverStaffId) : undefined;
+            const routeDriverIds = tr.route.routeDrivers.map((rd) => rd.staffId);
+            const fallbackDriverId = tr.route.vehicle?.driverStaffId;
+            const effectiveIds = routeDriverIds.length > 0 ? routeDriverIds : fallbackDriverId ? [fallbackDriverId] : [];
+            const resolvedDrivers = effectiveIds
+              .map((id) => staffById.get(id))
+              .filter((d): d is NonNullable<typeof d> => Boolean(d));
+            const primaryDriver = resolvedDrivers[0];
             return {
               routeName: tr.route.name,
               stopName: tr.stop.name,
@@ -232,8 +246,9 @@ meRouter.get('/portal', async (req, res, next) => {
               dropTime: tr.stop.dropTime,
               monthlyFee: Number(tr.stop.monthlyFee),
               vehicleNumber: tr.route.vehicle?.registrationNumber ?? null,
-              driverName: driver?.fullName ?? null,
-              driverPhone: driver?.phone ?? null,
+              driverName: resolvedDrivers.length > 1 ? resolvedDrivers.map((d) => d.fullName).join(', ') : (primaryDriver?.fullName ?? null),
+              driverPhone: primaryDriver?.phone ?? null,
+              drivers: resolvedDrivers.map((d) => ({ id: d.id, fullName: d.fullName, phone: d.phone })),
             };
           })(),
         };

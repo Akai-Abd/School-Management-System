@@ -36,11 +36,28 @@ interface AssignmentItem {
   stop: StopItem;
 }
 
+interface RouteDriverItem {
+  staffId: string;
+  fullName: string;
+  phone: string | null;
+  employeeCode: string;
+  isPrimary: boolean;
+}
+
+interface StaffOption {
+  id: string;
+  fullName: string;
+  employeeCode: string;
+  phone?: string | null;
+  designation?: { name: string } | null;
+}
+
 interface RouteItem {
   id: string;
   name: string;
   vehicleId: string | null;
   vehicle: VehicleItem | null;
+  drivers: RouteDriverItem[];
   stops: StopItem[];
   assignments: AssignmentItem[];
 }
@@ -60,14 +77,90 @@ function complianceBadge(iso: string | null) {
   return <span className={`badge ${cls}`}>{dateStr}</span>;
 }
 
+function formatStaffOption(st: StaffOption): string {
+  const parts = [st.employeeCode, st.designation?.name, st.phone].filter(Boolean);
+  return `${st.fullName} (${parts.join(' · ')})`;
+}
+
+function RouteDriversPicker({
+  staffList,
+  selectedIds,
+  onChange,
+}: {
+  staffList: StaffOption[];
+  selectedIds: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const [pickId, setPickId] = useState('');
+  const available = staffList.filter((st) => !selectedIds.includes(st.id));
+  return (
+    <div className="d-flex flex-column gap-2">
+      <div className="d-flex gap-2 align-items-center">
+        <select
+          className="form-select form-select-sm"
+          value={pickId}
+          onChange={(e) => setPickId(e.target.value)}
+          aria-label="Select route driver"
+        >
+          <option value="">Add route driver (or leave blank to use vehicle driver)...</option>
+          {available.map((st) => (
+            <option key={st.id} value={st.id}>{formatStaffOption(st)}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="btn btn-sm btn-outline-secondary text-nowrap"
+          disabled={!pickId}
+          onClick={() => {
+            if (!pickId) return;
+            onChange([...selectedIds, pickId]);
+            setPickId('');
+          }}
+        >
+          + Add Driver
+        </button>
+      </div>
+      {selectedIds.length > 0 && (
+        <div className="d-flex flex-wrap gap-1">
+          {selectedIds.map((id, idx) => {
+            const st = staffList.find((x) => x.id === id);
+            return (
+              <span key={id} className="badge text-bg-light border d-inline-flex align-items-center gap-1 py-1 px-2">
+                <span>
+                  {idx === 0 ? 'Primary: ' : ''}
+                  {st ? `${st.fullName}${st.phone ? ` (${st.phone})` : ''}` : id}
+                </span>
+                <button
+                  type="button"
+                  className="btn-close"
+                  style={{ fontSize: '0.55rem' }}
+                  aria-label={`Remove ${st?.fullName ?? id}`}
+                  onClick={() => onChange(selectedIds.filter((x) => x !== id))}
+                />
+              </span>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TransportPage() {
   const { hasPermission, isModuleEnabled } = useAuth();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<TransportTab>('routes');
+  const canCreate = hasPermission('transport.create');
+  const canUpdate = hasPermission('transport.update');
+  const canViewStaff = hasPermission('staff.view') && isModuleEnabled('staff');
+  const canViewStudents = hasPermission('students.view') && isModuleEnabled('students');
+  const [tab, setTab] = useState<TransportTab>(canCreate ? 'routes' : 'boarding');
   const [notice, setNotice] = useState<string | null>(null);
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [editingRouteId, setEditingRouteId] = useState<string | null>(null);
   const [addingStopRouteId, setAddingStopRouteId] = useState<string | null>(null);
+  const [editingStopId, setEditingStopId] = useState<string | null>(null);
+  const [newRouteDriverIds, setNewRouteDriverIds] = useState<string[]>([]);
+  const [editRouteDriverIds, setEditRouteDriverIds] = useState<string[]>([]);
   const [assignRouteId, setAssignRouteId] = useState('');
   const [boardingRouteId, setBoardingRouteId] = useState('');
   const [boardingDate, setBoardingDate] = useState(new Date().toISOString().slice(0, 10));
@@ -76,11 +169,6 @@ export function TransportPage() {
   const [newStops, setNewStops] = useState([
     { name: '', stopOrder: 1, pickupTime: '07:30', dropTime: '14:30', monthlyFee: 0 },
   ]);
-
-  const canCreate = hasPermission('transport.create');
-  const canUpdate = hasPermission('transport.update');
-  const canViewStaff = hasPermission('staff.view') && isModuleEnabled('staff');
-  const canViewStudents = hasPermission('students.view') && isModuleEnabled('students');
 
   const vehiclesQuery = useQuery({
     queryKey: ['transport', 'vehicles'],
@@ -92,7 +180,7 @@ export function TransportPage() {
   });
   const staffQuery = useQuery({
     queryKey: ['staff', 'transport'],
-    queryFn: () => apiFetch<{ items: Array<{ id: string; fullName: string; employeeCode: string }> }>('/api/v1/staff?limit=100'),
+    queryFn: () => apiFetch<{ items: StaffOption[] }>('/api/v1/staff?limit=500'),
     enabled: canViewStaff,
   });
   const studentsQuery = useQuery({
@@ -145,6 +233,7 @@ export function TransportPage() {
       apiFetch('/api/v1/transport/routes', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: async () => {
       setNotice('Route created.');
+      setNewRouteDriverIds([]);
       setNewStops([{ name: '', stopOrder: 1, pickupTime: '07:30', dropTime: '14:30', monthlyFee: 0 }]);
       await invalidate();
     },
@@ -152,10 +241,22 @@ export function TransportPage() {
   });
 
   const updateRoute = useMutation({
-    mutationFn: ({ id, ...body }: { id: string; name?: string; vehicleId?: string | null }) =>
+    mutationFn: ({ id, ...body }: { id: string; name?: string; vehicleId?: string | null; driverStaffIds?: string[] }) =>
       apiFetch(`/api/v1/transport/routes/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: async () => { setEditingRouteId(null); setNotice('Route updated.'); await invalidate(); },
     onError: onErr('Failed to update route'),
+  });
+
+  const deleteRoute = useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/v1/transport/routes/${id}`, { method: 'DELETE' }),
+    onSuccess: async () => { setNotice('Route deleted.'); await invalidate(); },
+    onError: onErr('Failed to delete route'),
+  });
+
+  const deleteVehicle = useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/v1/transport/vehicles/${id}`, { method: 'DELETE' }),
+    onSuccess: async () => { setNotice('Vehicle deleted.'); await invalidate(); },
+    onError: onErr('Failed to delete vehicle'),
   });
 
   const addStop = useMutation({
@@ -163,6 +264,19 @@ export function TransportPage() {
       apiFetch(`/api/v1/transport/routes/${routeId}/stops`, { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: async () => { setAddingStopRouteId(null); setNotice('Stop added to route.'); await invalidate(); },
     onError: onErr('Failed to add stop'),
+  });
+
+  const updateStop = useMutation({
+    mutationFn: ({ stopId, ...body }: Record<string, unknown> & { stopId: string }) =>
+      apiFetch(`/api/v1/transport/stops/${stopId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    onSuccess: async () => { setEditingStopId(null); setNotice('Stop updated.'); await invalidate(); },
+    onError: onErr('Failed to update stop'),
+  });
+
+  const deleteStop = useMutation({
+    mutationFn: (stopId: string) => apiFetch(`/api/v1/transport/stops/${stopId}`, { method: 'DELETE' }),
+    onSuccess: async () => { setNotice('Stop deleted.'); await invalidate(); },
+    onError: onErr('Failed to delete stop'),
   });
 
   const assignStudent = useMutation({
@@ -225,12 +339,17 @@ export function TransportPage() {
 
       <ul className="nav nav-tabs">
         {(
-          [
-            ['routes', 'Routes & Stops'],
-            ['vehicles', 'Vehicles & Compliance'],
-            ['assignments', 'Student Allocations'],
-            ['boarding', 'Boarding Checklist'],
-          ] as Array<[TransportTab, string]>
+          (canCreate
+            ? [
+                ['routes', 'Routes & Stops'],
+                ['vehicles', 'Vehicles & Compliance'],
+                ['assignments', 'Student Allocations'],
+                ['boarding', 'Boarding Checklist'],
+              ]
+            : [
+                ['boarding', 'Boarding Checklist'],
+                ['routes', 'My Assigned Routes'],
+              ]) as Array<[TransportTab, string]>
         ).map(([key, label]) => (
           <li className="nav-item" key={key}>
             <button
@@ -258,13 +377,14 @@ export function TransportPage() {
                   {
                     name: String(fd.get('name') ?? ''),
                     ...(vehicleId ? { vehicleId } : {}),
+                    ...(newRouteDriverIds.length > 0 ? { driverStaffIds: newRouteDriverIds } : {}),
                     stops: validStops,
                   },
                   { onSuccess: () => e.currentTarget.reset() },
                 );
               }}
             >
-              <h2 className="h6 mb-2">Create Route &amp; Stops</h2>
+              <h2 className="h6 mb-2">Create Route, Drivers &amp; Stops</h2>
               <div className="row g-2 mb-3">
                 <div className="col-md-5">
                   <input name="name" className="form-control form-control-sm" placeholder="Route Name (e.g. North Route 1)" required />
@@ -284,6 +404,15 @@ export function TransportPage() {
                     Create Route
                   </button>
                 </div>
+                {canViewStaff && (
+                  <div className="col-12">
+                    <RouteDriversPicker
+                      staffList={staffList}
+                      selectedIds={newRouteDriverIds}
+                      onChange={setNewRouteDriverIds}
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="small fw-semibold mb-2 d-flex justify-content-between align-items-center">
@@ -400,16 +529,27 @@ export function TransportPage() {
                       <h2 className="h6 mb-0">{r.name}</h2>
                       <div className="small text-muted">
                         Vehicle: <strong>{r.vehicle?.registrationNumber ?? 'Unassigned'}</strong>
-                        {r.vehicle?.driverName ? ` · Driver: ${r.vehicle.driverName}${r.vehicle.driverPhone ? ` (${r.vehicle.driverPhone})` : ''}` : ''}
+                        {r.drivers && r.drivers.length > 0
+                          ? ` · Driver${r.drivers.length > 1 ? 's' : ''}: ${r.drivers
+                              .map((d) => `${d.fullName}${d.phone ? ` (${d.phone})` : ''}`)
+                              .join(', ')}`
+                          : ''}
                         {' · '}Seats: {r.assignments.length} / {r.vehicle?.capacity ?? '∞'}
                       </div>
                     </div>
-                    {canUpdate && (
+                    {canCreate && (
                       <div className="d-flex gap-1">
                         <button
                           type="button"
                           className="btn btn-sm btn-outline-secondary py-0"
-                          onClick={() => setEditingRouteId(editingRouteId === r.id ? null : r.id)}
+                          onClick={() => {
+                            if (editingRouteId === r.id) {
+                              setEditingRouteId(null);
+                            } else {
+                              setEditingRouteId(r.id);
+                              setEditRouteDriverIds((r.drivers ?? []).map((d) => d.staffId));
+                            }
+                          }}
                         >
                           Edit Route
                         </button>
@@ -419,6 +559,13 @@ export function TransportPage() {
                           onClick={() => setAddingStopRouteId(addingStopRouteId === r.id ? null : r.id)}
                         >
                           + Stop
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger py-0"
+                          onClick={() => deleteRoute.mutate(r.id)}
+                        >
+                          Delete
                         </button>
                       </div>
                     )}
@@ -435,6 +582,7 @@ export function TransportPage() {
                           id: r.id,
                           name: String(fd.get('name') ?? ''),
                           vehicleId: vId || null,
+                          ...(canViewStaff ? { driverStaffIds: editRouteDriverIds } : {}),
                         });
                       }}
                     >
@@ -452,6 +600,15 @@ export function TransportPage() {
                       <div className="col-md-2">
                         <button type="submit" className="btn btn-sm btn-primary w-100">Save</button>
                       </div>
+                      {canViewStaff && (
+                        <div className="col-12">
+                          <RouteDriversPicker
+                            staffList={staffList}
+                            selectedIds={editRouteDriverIds}
+                            onChange={setEditRouteDriverIds}
+                          />
+                        </div>
+                      )}
                     </form>
                   )}
 
@@ -484,19 +641,67 @@ export function TransportPage() {
                     <div className="small text-muted">No stops configured yet.</div>
                   ) : (
                     <div className="table-responsive">
-                      <table className="table table-sm mb-0">
+                      <table className="table table-sm align-middle mb-0">
                         <thead>
-                          <tr><th>#</th><th>Stop</th><th>Pickup</th><th>Drop</th><th>Monthly Fee</th></tr>
+                          <tr><th>#</th><th>Stop</th><th>Pickup</th><th>Drop</th><th>Monthly Fee</th>{canCreate && <th>Action</th>}</tr>
                         </thead>
                         <tbody>
                           {r.stops.map((s) => (
-                            <tr key={s.id}>
-                              <td>{s.stopOrder}</td>
-                              <td>{s.name}</td>
-                              <td>{s.pickupTime}</td>
-                              <td>{s.dropTime}</td>
-                              <td>₹{Number(s.monthlyFee).toLocaleString('en-IN')}</td>
-                            </tr>
+                            <>
+                              <tr key={s.id}>
+                                <td>{s.stopOrder}</td>
+                                <td>{s.name}</td>
+                                <td>{s.pickupTime}</td>
+                                <td>{s.dropTime}</td>
+                                <td>₹{Number(s.monthlyFee).toLocaleString('en-IN')}</td>
+                                {canCreate && (
+                                  <td className="d-flex gap-1">
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-outline-secondary py-0"
+                                      onClick={() => setEditingStopId(editingStopId === s.id ? null : s.id)}
+                                    >
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-outline-danger py-0"
+                                      onClick={() => deleteStop.mutate(s.id)}
+                                    >
+                                      ×
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                              {editingStopId === s.id && (
+                                <tr key={`${s.id}-edit`}>
+                                  <td colSpan={canCreate ? 6 : 5}>
+                                    <form
+                                      className="row g-2 p-2 border rounded"
+                                      onSubmit={(e) => {
+                                        e.preventDefault();
+                                        const fd = new FormData(e.currentTarget);
+                                        updateStop.mutate({
+                                          stopId: s.id,
+                                          stopOrder: Number(fd.get('stopOrder') ?? s.stopOrder),
+                                          name: String(fd.get('name') ?? ''),
+                                          pickupTime: String(fd.get('pickupTime') ?? s.pickupTime),
+                                          dropTime: String(fd.get('dropTime') ?? s.dropTime),
+                                          monthlyFee: Number(fd.get('monthlyFee') ?? s.monthlyFee),
+                                        });
+                                      }}
+                                    >
+                                      <div className="col-md-1"><input name="stopOrder" type="number" min={1} defaultValue={s.stopOrder} className="form-control form-control-sm" required /></div>
+                                      <div className="col-md-4"><input name="name" defaultValue={s.name} className="form-control form-control-sm" required /></div>
+                                      <div className="col-md-2"><input name="pickupTime" type="time" defaultValue={s.pickupTime} className="form-control form-control-sm" required /></div>
+                                      <div className="col-md-2"><input name="dropTime" type="time" defaultValue={s.dropTime} className="form-control form-control-sm" required /></div>
+                                      <div className="col-md-2"><input name="monthlyFee" type="number" min={0} step="0.01" defaultValue={s.monthlyFee} className="form-control form-control-sm" /></div>
+                                      <div className="col-md-1"><button type="submit" className="btn btn-sm btn-primary w-100">Save</button></div>
+                                    </form>
+                                  </td>
+                                </tr>
+                              )}
+                            </>
                           ))}
                         </tbody>
                       </table>
@@ -545,7 +750,7 @@ export function TransportPage() {
                     <select name="driverStaffId" className="form-select form-select-sm" defaultValue="">
                       <option value="">Assign Driver (opt.)...</option>
                       {staffList.map((st) => (
-                        <option key={st.id} value={st.id}>{st.fullName} ({st.employeeCode})</option>
+                        <option key={st.id} value={st.id}>{formatStaffOption(st)}</option>
                       ))}
                     </select>
                   </div>
@@ -579,7 +784,7 @@ export function TransportPage() {
                       <th>Insurance Exp.</th>
                       <th>Fitness Exp.</th>
                       <th>Status</th>
-                      {canUpdate && <th>Actions</th>}
+                      {canCreate && <th>Actions</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -596,7 +801,7 @@ export function TransportPage() {
                               {v.isActive ? 'Active' : 'Inactive'}
                             </span>
                           </td>
-                          {canUpdate && (
+                          {canCreate && (
                             <td className="d-flex gap-1">
                               <button
                                 type="button"
@@ -612,12 +817,19 @@ export function TransportPage() {
                               >
                                 {v.isActive ? 'Deactivate' : 'Activate'}
                               </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-danger py-0"
+                                onClick={() => deleteVehicle.mutate(v.id)}
+                              >
+                                Delete
+                              </button>
                             </td>
                           )}
                         </tr>
                         {editingVehicleId === v.id && (
                           <tr key={`${v.id}-edit`}>
-                            <td colSpan={canUpdate ? 7 : 6}>
+                            <td colSpan={canCreate ? 7 : 6}>
                               <form
                                 className="row g-2 p-2 border rounded"
                                 onSubmit={(e) => {
@@ -642,7 +854,7 @@ export function TransportPage() {
                                   <div className="col-md-3">
                                     <select name="driverStaffId" className="form-select form-select-sm" defaultValue={v.driverStaffId ?? ''}>
                                       <option value="">No Driver</option>
-                                      {staffList.map((st) => <option key={st.id} value={st.id}>{st.fullName}</option>)}
+                                      {staffList.map((st) => <option key={st.id} value={st.id}>{formatStaffOption(st)}</option>)}
                                     </select>
                                   </div>
                                 )}
@@ -744,7 +956,7 @@ export function TransportPage() {
                       <th>Timings</th>
                       <th>Fee/Mo</th>
                       <th>Guardian Phone</th>
-                      {canUpdate && <th>Action</th>}
+                      {canCreate && <th>Action</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -760,7 +972,7 @@ export function TransportPage() {
                           <td className="small">{a.stop.pickupTime} / {a.stop.dropTime}</td>
                           <td>₹{Number(a.stop.monthlyFee).toLocaleString('en-IN')}</td>
                           <td className="small">{a.guardianPhone ?? '—'}</td>
-                          {canUpdate && (
+                          {canCreate && (
                             <td>
                               <button
                                 type="button"

@@ -2,10 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AcceptInvitePage } from '../src/features/auth/AcceptInvitePage';
 import { AttendancePage } from '../src/features/attendance/AttendancePage';
 import { ExamsPage } from '../src/features/exams/ExamsPage';
 import { FeesPage } from '../src/features/fees/FeesPage';
+import { TransportPage } from '../src/features/operations/TransportPage';
 import { SettingsPage } from '../src/features/settings/SettingsPage';
+import { StaffPage } from '../src/features/staff/StaffPage';
 import { StudentsPage } from '../src/features/students/StudentsPage';
 import { WebsitePage } from '../src/features/website/WebsitePage';
 
@@ -148,5 +151,49 @@ describe('RBAC UI gating', () => {
     expect(html).not.toContain('Generate an invoice above.');
     expect(html).not.toContain('<th>Action</th>');
     expect(html).not.toContain('Approve');
+  });
+
+  it('should render AcceptInvitePage for onboarding invited teachers and drivers', () => {
+    const qc = new QueryClient();
+    const html = renderWithQuery(qc, <AcceptInvitePage />, '/accept-invite?token=demo-token-123456789012345678901234567890');
+    expect(html).toContain('Accept Invitation');
+    expect(html).toContain('Activate Account');
+  });
+
+  it('should gate StaffPage create/edit forms on staff.create and staff.update', () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['staff', ''], { items: [], total: 0 });
+    qc.setQueryData(['staff', 'catalogs'], { departments: [], designations: [] });
+    qc.setQueryData(['staff', 'assignments'], { classTeachers: [], teacherAssignments: [] });
+    qc.setQueryData(['academic', 'years'], { items: [] });
+    qc.setQueryData(['academic', 'classes'], { items: [] });
+    qc.setQueryData(['academic', 'subjects'], { items: [] });
+    qc.setQueryData(['payroll', 'structures'], { items: [] });
+    qc.setQueryData(['payroll', 'runs'], { items: [] });
+
+    authState.permissions = new Set(['staff.view', 'academic.view']);
+    const viewerHtml = renderWithQuery(qc, <StaffPage />);
+    expect(viewerHtml).not.toContain('Register Employee / Teacher');
+    expect(viewerHtml).toContain('Teacher Class &amp; Subject Assignments');
+
+    authState.permissions = new Set(['staff.view', 'staff.create', 'staff.update', 'academic.view']);
+    const adminHtml = renderWithQuery(qc, <StaffPage />);
+    expect(adminHtml).toContain('Register Employee / Teacher');
+    expect(adminHtml).toContain('Assign Class Teacher');
+    expect(adminHtml).toContain('+ Dept');
+  });
+
+  it('should show driver-scoped TransportPage controls without transport.create', () => {
+    authState.modules = new Set(['transport', 'staff', 'students']);
+    authState.permissions = new Set(['transport.view', 'transport.update']);
+    const qc = new QueryClient();
+    qc.setQueryData(['transport', 'vehicles'], { items: [] });
+    qc.setQueryData(['transport', 'routes'], { items: [] });
+
+    const html = renderWithQuery(qc, <TransportPage />);
+    expect(html).toContain('Boarding Checklist');
+    expect(html).toContain('My Assigned Routes');
+    expect(html).not.toContain('Vehicles &amp; Compliance');
+    expect(html).not.toContain('Create Route, Drivers &amp; Stops');
   });
 });

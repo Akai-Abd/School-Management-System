@@ -10,7 +10,7 @@ export const DEFAULT_ROLE_PERMISSION_PREFIXES: Record<Exclude<SystemRoleKey, 'su
   student: ['academic.view', 'attendance.view', 'timetable.view', 'exams.view', 'homework.view', 'library.view'],
   accountant: ['students.view', 'fees.', 'accounting.', 'reports.view'],
   librarian: ['students.view', 'library.'],
-  driver: ['transport.'],
+  driver: ['transport.view', 'transport.update'],
   hostel_warden: ['students.view', 'hostel.'],
 };
 

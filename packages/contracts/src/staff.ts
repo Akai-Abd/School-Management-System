@@ -1,6 +1,13 @@
 import { z } from 'zod';
+import { paginationQuerySchema } from './common.js';
 
 const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD date');
+
+export const staffListQuerySchema = paginationQuerySchema.extend({
+  limit: z.coerce.number().int().min(1).max(500).default(20),
+  isTeacher: z.enum(['true', 'false']).optional(),
+  status: z.enum(['active', 'on_leave', 'suspended', 'resigned']).optional(),
+});
 
 export const createNamedCatalogSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -20,6 +27,19 @@ export const createStaffSchema = z.object({
   userId: z.string().uuid().optional(),
 });
 export type CreateStaffInput = z.infer<typeof createStaffSchema>;
+
+export const updateStaffSchema = z.object({
+  fullName: z.string().trim().min(2).max(120).optional(),
+  email: z.string().trim().email().toLowerCase().nullable().optional(),
+  phone: z.string().trim().min(5).max(24).nullable().optional(),
+  departmentId: z.string().uuid().nullable().optional(),
+  designationId: z.string().uuid().nullable().optional(),
+  isTeacher: z.boolean().optional(),
+  qualifications: z.string().trim().max(240).nullable().optional(),
+  experienceYears: z.coerce.number().int().min(0).max(60).optional(),
+  specialization: z.string().trim().max(120).nullable().optional(),
+});
+export type UpdateStaffInput = z.infer<typeof updateStaffSchema>;
 
 export const updateStaffStatusSchema = z.object({
   status: z.enum(['active', 'on_leave', 'suspended', 'resigned']),

@@ -21,8 +21,18 @@ export type UpdateRoleInput = z.infer<typeof updateRoleSchema>;
 export const inviteUserSchema = z.object({
   email: z.string().trim().email().toLowerCase(),
   roleId: z.string().uuid(),
+  staffId: z.string().uuid().optional(),
 });
 export type InviteUserInput = z.infer<typeof inviteUserSchema>;
+
+export const createUserSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().toLowerCase(),
+  password: z.string().min(10).max(128),
+  roleId: z.string().uuid(),
+  staffId: z.string().uuid().optional(),
+});
+export type CreateUserInput = z.infer<typeof createUserSchema>;
 
 export const updateUserRolesSchema = z.object({
   roleIds: z.array(z.string().uuid()).min(1),

@@ -47,12 +47,14 @@ export const routeStopInputSchema = z.object({
 export const createRouteSchema = z.object({
   name: z.string().trim().min(2).max(100),
   vehicleId: z.string().uuid().optional(),
+  driverStaffIds: z.array(z.string().uuid()).max(10).optional(),
   stops: z.array(routeStopInputSchema).default([]),
 });
 
 export const updateRouteSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   vehicleId: z.string().uuid().nullable().optional(),
+  driverStaffIds: z.array(z.string().uuid()).max(10).optional(),
 });
 
 export const updateRouteStopSchema = z.object({

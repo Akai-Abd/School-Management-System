@@ -74,6 +74,7 @@ const TENANT_SCOPED_MODELS = new Set([
   'BookIssue',
   'Vehicle',
   'TransportRoute',
+  'TransportRouteDriver',
   'RouteStop',
   'TransportAssignment',
   'TransportAttendance',

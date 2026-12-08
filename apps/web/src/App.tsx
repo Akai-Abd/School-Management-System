@@ -4,6 +4,7 @@ import { AppLayout } from './components/AppLayout';
 import { LoadingState } from './components/States';
 import { useAuth } from './context/AuthContext';
 
+const AcceptInvitePage = lazy(() => import('./features/auth/AcceptInvitePage').then((m) => ({ default: m.AcceptInvitePage })));
 const AcademicPage = lazy(() => import('./features/academic/AcademicPage').then((m) => ({ default: m.AcademicPage })));
 const AccountingPage = lazy(() => import('./features/accounting/AccountingPage').then((m) => ({ default: m.AccountingPage })));
 const AttendancePage = lazy(() => import('./features/attendance/AttendancePage').then((m) => ({ default: m.AttendancePage })));
@@ -49,6 +50,7 @@ export function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/accept-invite" element={<AcceptInvitePage />} />
         <Route element={<ProtectedShell redirectUnauthenticatedTo="landing" />}>
           <Route path="/" element={<DashboardPage />} />
         </Route>

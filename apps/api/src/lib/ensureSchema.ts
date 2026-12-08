@@ -90,6 +90,30 @@ const ADDITIVE_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS subscription_licenses_status_created_idx ON subscription_licenses (status, created_at)`,
   // Phase 10b — Transport stop fee
   `ALTER TABLE route_stops ADD COLUMN IF NOT EXISTS monthly_fee NUMERIC(10, 2) NOT NULL DEFAULT 0`,
+  // Phase 11 — Multi-driver assignment per route + staff user index
+  `CREATE TABLE IF NOT EXISTS transport_route_drivers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    school_id UUID NOT NULL REFERENCES schools(id) ON DELETE RESTRICT,
+    route_id UUID NOT NULL,
+    staff_id UUID NOT NULL,
+    is_primary BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT transport_route_drivers_school_route_staff_key UNIQUE (school_id, route_id, staff_id),
+    CONSTRAINT transport_route_drivers_route_fk FOREIGN KEY (route_id, school_id) REFERENCES transport_routes(id, school_id) ON DELETE CASCADE,
+    CONSTRAINT transport_route_drivers_staff_fk FOREIGN KEY (staff_id, school_id) REFERENCES staff(id, school_id) ON DELETE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS transport_route_drivers_school_staff_idx ON transport_route_drivers (school_id, staff_id)`,
+  `CREATE INDEX IF NOT EXISTS staff_school_user_idx ON staff (school_id, user_id)`,
+  `ALTER TABLE transport_route_drivers ENABLE ROW LEVEL SECURITY`,
+  `ALTER TABLE transport_route_drivers FORCE ROW LEVEL SECURITY`,
+  `DROP POLICY IF EXISTS tenant_isolation_policy ON transport_route_drivers`,
+  `CREATE POLICY tenant_isolation_policy ON transport_route_drivers USING (
+    COALESCE(current_setting('app.current_school_id', true), '') = ''
+    OR school_id::text = current_setting('app.current_school_id', true)
+  ) WITH CHECK (
+    COALESCE(current_setting('app.current_school_id', true), '') = ''
+    OR school_id::text = current_setting('app.current_school_id', true)
+  )`,
 ];
 
 /** Ensures additive billing, payroll, and licensing schema exists on container boot. */

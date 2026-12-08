@@ -137,6 +137,7 @@ model School {
   bookIssues               BookIssue[]
   vehicles                 Vehicle[]
   transportRoutes          TransportRoute[]
+  transportRouteDrivers    TransportRouteDriver[]
   routeStops               RouteStop[]
   transportAssignments     TransportAssignment[]
   transportAttendances     TransportAttendance[]
@@ -695,9 +696,11 @@ model Staff {
   teacherAssignments TeacherAssignment[]
   salaryStructure    StaffSalaryStructure?
   payslips           Payslip[]
+  routeDrivers       TransportRouteDriver[]
 
   @@unique([id, schoolId])
   @@index([schoolId])
+  @@index([schoolId, userId])
   @@map("staff")
 }
 
@@ -1717,14 +1720,32 @@ model TransportRoute {
   name      String
   vehicleId String? @map("vehicle_id") @db.Uuid
 
-  school      School                @relation(fields: [schoolId], references: [id], onDelete: Restrict)
-  vehicle     Vehicle?              @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
-  stops       RouteStop[]
-  assignments TransportAssignment[]
+  school       School                 @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  vehicle      Vehicle?               @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  stops        RouteStop[]
+  assignments  TransportAssignment[]
+  routeDrivers TransportRouteDriver[]
 
   @@unique([id, schoolId])
   @@unique([schoolId, name])
   @@map("transport_routes")
+}
+
+model TransportRouteDriver {
+  id        String   @id @default(uuid()) @db.Uuid
+  schoolId  String   @map("school_id") @db.Uuid
+  routeId   String   @map("route_id") @db.Uuid
+  staffId   String   @map("staff_id") @db.Uuid
+  isPrimary Boolean  @default(false) @map("is_primary")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  school School         @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  route  TransportRoute @relation(fields: [routeId, schoolId], references: [id, schoolId], onDelete: Cascade)
+  staff  Staff          @relation(fields: [staffId, schoolId], references: [id, schoolId], onDelete: Cascade)
+
+  @@unique([schoolId, routeId, staffId])
+  @@index([schoolId, staffId])
+  @@map("transport_route_drivers")
 }
 
 model RouteStop {

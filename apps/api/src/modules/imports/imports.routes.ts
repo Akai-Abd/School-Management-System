@@ -209,6 +209,7 @@ importsRouter.post('/commit', requireCsrf, requirePermission('imports.create'), 
         for (const row of rows) {
           const employeeCode = await nextDocumentNumber(tx, schoolId, 'employee');
           const joiningDate = new Date(row.joining_date!);
+          const isTeacher = (row.is_teacher ?? '').toLowerCase() === 'true';
           const staff = await tx.staff.create({
             data: {
               schoolId,
@@ -217,9 +218,14 @@ importsRouter.post('/commit', requireCsrf, requirePermission('imports.create'), 
               email: row.email || undefined,
               phone: row.phone || undefined,
               joiningDate,
-              isTeacher: (row.is_teacher ?? '').toLowerCase() === 'true',
+              isTeacher,
             },
           });
+          if (isTeacher) {
+            await tx.teacherProfile.create({
+              data: { schoolId, staffId: staff.id },
+            });
+          }
           await tx.staffEmploymentHistory.create({
             data: { schoolId, staffId: staff.id, eventType: 'joined', effectiveDate: joiningDate },
           });
