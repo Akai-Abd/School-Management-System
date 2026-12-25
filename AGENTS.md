@@ -2,23 +2,22 @@
 
 ## Mandatory Documentation Rule
 
-Whenever you make any code, schema, config, or behavior change to this codebase (features, bug fixes, routes, UI controls, Server Actions, RPCs, migrations, environment variables, scripts, security hardening, architecture, or releases), update the affected sections of all three canonical docs in the same task:
+Whenever you make any code, schema, config, or behavior change to this codebase (features, bug fixes, API/web routes, UI controls, Express modules, Zod contracts, Prisma schema/migrations, environment variables, scripts, security hardening, architecture, or releases), update the affected sections of both canonical docs in the same task:
 
 1. **ALWAYS update `README.md`**:
-   - Keep **Core Features**, **Tech Stack**, **Getting Started** (env vars matching `.env.example`, ordered SQL migrations under `supabase/migrations/`, npm scripts, and CI workflows), **Project Structure**, **Implementation Status**, and badges (version, specialty/test counts) accurate.
-   - Reflect added, renamed, or removed routes, commands, modules, and operational prerequisites so a new developer can set up and run the project from `README.md` alone.
+   - Keep the **Project Status** banner, **Architecture**, **Security & Isolation**, **Akai Public Website, Theme & Auth Experience**, **Tech Stack**, **Workspace Layout**, **Quick Start** (env vars matching `.env.example`, Prisma schema push + ordered SQL migrations under `apps/api/prisma/migrations/`, `pnpm` scripts, and `.github/workflows/ci.yml`), **Verify & Inspect** (exact test file/case counts), and **Roadmap** accurate.
+   - Reflect added, renamed, or removed routes, API groups, modules, commands, env vars, and operational prerequisites so a new developer can set up and run the project from `README.md` alone.
 
 2. **ALWAYS update `School Management System.md` (PRD)**:
-   - Update metadata (`Version`, `Last Updated`, `Status`), **Architecture** (diagram, multi-tenant/RBAC counts, RPCs), **Specialty Matrix**, **Security, Privacy & Compliance Readiness** (RLS table count, storage buckets, least-privilege RPC tiers, safety/error-handling rules), **Key Routes**, and **Implementation Status**.
-   - Refresh **Verification Baseline** with exact, verified counts and command results (`npx tsc --noEmit`, `npm test`, `npm run lint`, `npm run build`, migration count, and live DB/CI status). Never record unrun checks or unverified claims as passing.
+   - Update header metadata (`Version`, `Status`, `Date`, `Supersedes` when cutting a new PRD revision) and only the affected sections: **§2 Deployment Architecture**, **§3 Technology Stack**, **§4 User Roles and Permissions** (`4.10 Default Permission Matrix`), **§5 Functional Requirements** (`M01`–`M19`), **§6 Database Architecture** (`6.3 Main Database Tables`, `6.4 Tenant Isolation` / `FORCE ROW LEVEL SECURITY`), **§7 API Architecture**, **§8 UI/UX Requirements**, **§9 Security and Privacy Requirements**, **§12 Development Roadmap**, **§16 Final Technical Decisions**, and the matching **Codebase Sync** appendix.
+   - Refresh **§17 Final Product Acceptance Criteria & Verified Implementation Status** with exact, verified counts and command results (`pnpm typecheck`, `pnpm build`, `pnpm test`, API/Web test file & test counts, migration range/count under `apps/api/prisma/migrations/`, and live DB/CI status). Never record unrun checks or unverified claims as passing (note: this repo currently has no `lint` script).
 
-3. **ALWAYS update `CHANGELOG.md`**:
-   - Follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-   - Document changes under `## [Unreleased] - YYYY-MM-DD` for unreleased work, or under the matching `## [X.Y.Z] - YYYY-MM-DD` header when cutting a release.
-   - Group concise, factual entries by category (features, fixes, security/hardening, migrations, tooling/docs), referencing relevant migration filenames, routes, or modules.
+3. **Change-log tracking (`School Management System.md` appendices / optional `CHANGELOG.md`)**:
+   - `CHANGELOG.md` does not currently exist in this repo; summarize phase/release syncs concisely in the latest **Codebase Sync** appendix of `School Management System.md` (referencing relevant migration filenames, routes, or modules).
+   - If `CHANGELOG.md` is added later, follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html), recording unreleased work under `## [Unreleased] - YYYY-MM-DD` and releases under `## [X.Y.Z] - YYYY-MM-DD`.
 
 **Consistency & scope rules:**
-- Keep version numbers, migration counts, RLS table counts, route lists, and test counts consistent across `README.md`, `School Management System.md`, and `CHANGELOG.md`.
+- Keep version numbers, migration counts/ranges (`0001`–`0011`+), `FORCE ROW LEVEL SECURITY` coverage, `APP_MODE` (`saas`/`standalone`) behavior, `StorageAdapter` drivers (`local`/`s3`), route/module lists, and `pnpm test` counts consistent between `README.md` and `School Management System.md` (and `CHANGELOG.md` if present).
 - Edit only sections affected by the change; do not bump semantic versions unless performing a release, and never include secrets, credentials, or personal data.
 - For strictly cosmetic edits (e.g., comments, formatting, or typo fixes in docs) that do not change behavior, APIs, schema, setup, or commands, skip unrelated doc churn.
 
@@ -256,5 +255,4 @@ Verification:
 
 # Project Notes
 
-- Do not remind or prompt the user to enable Supabase `auth_leaked_password_protection` (Leaked Password Protection); it is intentionally deferred / Dashboard-only.
 - Always end responses with a concise Recommended next steps section only when necessary. Include clear, prioritized options and mark the best option as (Recommended), with a brief rationale or trade-off. If no meaningful next step is needed, omit the section entirely.
