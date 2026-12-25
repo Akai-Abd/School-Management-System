@@ -50,6 +50,13 @@ describe('Phase 5 online exams, SSR website, and role dashboards', () => {
     expect(clean).not.toContain('javascript:');
     expect(clean).not.toContain('data:text/html');
     expect(clean).toContain('<p >Hello</p>');
+
+    const bypassed =
+      '<p title="x"onmouseover="alert(1)">Hi</p><a href="&#x110000;javascript:alert(2)">Bad</a><p>Entity&#99999999;</p>';
+    const cleanBypass = sanitizeRichHtml(bypassed);
+    expect(cleanBypass).not.toMatch(/onmouseover/i);
+    expect(cleanBypass).not.toContain('javascript:');
+    expect(cleanBypass).toContain('title="x"');
   });
 
   it('should expose Phase 5 OpenAPI routes and enforce auth', async () => {
@@ -267,8 +274,8 @@ describe('Phase 5 online exams, SSR website, and role dashboards', () => {
       student: { count: async () => 12 },
       staff: { count: async () => 5 },
       leaveRequest: { count: async () => 2 },
-      invoice: { findMany: async () => [{ totalAmount: 1000, discountAmount: 0, paidAmount: 400 }] },
-      payment: { findMany: async () => [{ amount: 400 }] },
+      invoice: { aggregate: async () => ({ _sum: { totalAmount: 1000, discountAmount: 0, paidAmount: 400 } }) },
+      payment: { aggregate: async () => ({ _sum: { amount: 400 } }) },
       book: { count: async () => 9 },
       bookCopy: { count: async () => 7 },
       transportRoute: { count: async () => 3 },

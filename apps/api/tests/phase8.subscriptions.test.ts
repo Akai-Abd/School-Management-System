@@ -1,12 +1,10 @@
-import crypto from 'node:crypto';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { prisma } from '../src/lib/prisma.js';
 import { assertSchoolQuota, getSubscriptionBlockReason } from '../src/lib/subscription.js';
 import { generateOpaqueToken, hashToken, SESSION_COOKIE_NAME } from '../src/middleware/auth.js';
-import { verifyRazorpaySignature } from '../src/modules/billing/billing.routes.js';
 
 let dbReady = false;
 let planBasicId = '';
@@ -20,18 +18,10 @@ let superCsrf = '';
 let schoolCookie = '';
 let schoolCsrf = '';
 const origMode = env.APP_MODE;
-const origWebhookSecret = env.RAZORPAY_WEBHOOK_SECRET;
-const origKeyId = env.RAZORPAY_KEY_ID;
-const origKeySecret = env.RAZORPAY_KEY_SECRET;
 
-function signWebhook(raw: string, secret: string): string {
-  return crypto.createHmac('sha256', secret).update(Buffer.from(raw, 'utf8')).digest('hex');
-}
-
-describe('Phase 8 SaaS subscriptions, quotas, and Razorpay billing', () => {
+describe('Phase 8 SaaS subscriptions, quotas, and WhatsApp billing', () => {
   beforeAll(async () => {
     env.APP_MODE = 'saas';
-    env.RAZORPAY_WEBHOOK_SECRET = 'test_rzp_webhook_secret_32chars';
 
     try {
       await prisma.$queryRaw`SELECT 1`;
@@ -148,13 +138,8 @@ describe('Phase 8 SaaS subscriptions, quotas, and Razorpay billing', () => {
 
   afterAll(async () => {
     env.APP_MODE = origMode;
-    env.RAZORPAY_WEBHOOK_SECRET = origWebhookSecret;
-    env.RAZORPAY_KEY_ID = origKeyId;
-    env.RAZORPAY_KEY_SECRET = origKeySecret;
-    vi.unstubAllGlobals();
 
     if (dbReady) {
-      await prisma.billingWebhookEvent.deleteMany({ where: { schoolId } });
       await prisma.platformAuditLog.deleteMany({ where: { schoolId } });
       await prisma.auditLog.deleteMany({ where: { schoolId } });
       await prisma.session.deleteMany({ where: { userId: { in: [superAdminId, schoolAdminId].filter(Boolean) } } });
@@ -183,15 +168,6 @@ describe('Phase 8 SaaS subscriptions, quotas, and Razorpay billing', () => {
     expect(getSubscriptionBlockReason({ status: 'cancelled', endsAt: null }, now)).toMatch(/cancelled/i);
   });
 
-  it('should verify Razorpay HMAC-SHA256 webhook signatures', () => {
-    const body = '{"event":"subscription.charged"}';
-    const sig = signWebhook(body, 'secret_123');
-    expect(verifyRazorpaySignature(Buffer.from(body), sig, 'secret_123')).toBe(true);
-    expect(verifyRazorpaySignature(Buffer.from(body), sig, 'wrong_secret')).toBe(false);
-    expect(verifyRazorpaySignature(Buffer.from(body + ' '), sig, 'secret_123')).toBe(false);
-    expect(verifyRazorpaySignature(Buffer.from(body), undefined, 'secret_123')).toBe(false);
-  });
-
   it('should enforce maxStudents and maxStaff quotas', async () => {
     if (!dbReady) return;
 
@@ -215,7 +191,7 @@ describe('Phase 8 SaaS subscriptions, quotas, and Razorpay billing', () => {
     ).rejects.toThrow(/Plan limit reached: staff/);
   });
 
-  it('should update subscription & sync modules via platform API, block expired school except /billing, and process Razorpay webhook idempotently', async () => {
+  it('should update subscription & sync modules via platform API, block expired school except /billing, and reject removed Razorpay endpoints', async () => {
     if (!dbReady) return;
     const app = createApp();
 
@@ -248,177 +224,16 @@ describe('Phase 8 SaaS subscriptions, quotas, and Razorpay billing', () => {
       .set('Cookie', schoolCookie);
     expect(billingRes.status).toBe(200);
     expect(billingRes.body.usage.students).toBe(1);
+    expect(billingRes.body.razorpayConfigured).toBeUndefined();
 
-    // 3. Invalid Razorpay webhook signature is rejected
-    const eventPayload = JSON.stringify({
-      event: 'subscription.charged',
-      created_at: 1796500000,
-      payload: {
-        subscription: {
-          entity: {
-            id: `sub_rzp_${schoolId.slice(0, 8)}`,
-            current_end: Math.floor(Date.now() / 1000) + 86400 * 30,
-            notes: { schoolId, planId: planProId },
-          },
-        },
-      },
-    });
-
-    const badWebhook = await request(app)
-      .post('/api/v1/billing/webhook')
-      .set('Content-Type', 'application/json')
-      .set('x-razorpay-signature', '0'.repeat(64))
-      .send(eventPayload);
-    expect(badWebhook.status).toBe(401);
-
-    // 4. Valid Razorpay webhook activates subscription and restores /settings access
-    const sig = signWebhook(eventPayload, env.RAZORPAY_WEBHOOK_SECRET!);
-    const okWebhook = await request(app)
-      .post('/api/v1/billing/webhook')
-      .set('Content-Type', 'application/json')
-      .set('x-razorpay-signature', sig)
-      .set('x-razorpay-event-id', `evt_${schoolId}`)
-      .send(eventPayload);
-    expect(okWebhook.status).toBe(200);
-    expect(okWebhook.body.received).toBe(true);
-
-    const replayWebhook = await request(app)
-      .post('/api/v1/billing/webhook')
-      .set('Content-Type', 'application/json')
-      .set('x-razorpay-signature', sig)
-      .set('x-razorpay-event-id', `evt_${schoolId}`)
-      .send(eventPayload);
-    expect(replayWebhook.status).toBe(200);
-    expect(replayWebhook.body.duplicate).toBe(true);
-
-    const restoredSettings = await request(app)
-      .get('/api/v1/settings')
-      .set('Cookie', schoolCookie);
-    expect(restoredSettings.status).toBe(200);
-  });
-
-  it('should handle concurrent duplicate webhooks, failure/cancel webhooks, free-plan downgrade, and route-level quotas', async () => {
-    if (!dbReady) return;
-    const app = createApp();
-
-    // 1. Concurrent duplicate webhook delivery returns 200 without P2002 failure
-    const dupPayload = JSON.stringify({
-      event: 'subscription.charged',
-      created_at: 1796500100,
-      payload: {
-        subscription: {
-          entity: {
-            id: `sub_rzp_${schoolId.slice(0, 8)}`,
-            current_end: Math.floor(Date.now() / 1000) + 86400 * 30,
-            notes: { schoolId, planId: planProId },
-          },
-        },
-      },
-    });
-    const dupSig = signWebhook(dupPayload, env.RAZORPAY_WEBHOOK_SECRET!);
-    const [r1, r2] = await Promise.all([
-      request(app)
-        .post('/api/v1/billing/webhook')
-        .set('Content-Type', 'application/json')
-        .set('x-razorpay-signature', dupSig)
-        .set('x-razorpay-event-id', `evt_concurrent_${schoolId}`)
-        .send(dupPayload),
-      request(app)
-        .post('/api/v1/billing/webhook')
-        .set('Content-Type', 'application/json')
-        .set('x-razorpay-signature', dupSig)
-        .set('x-razorpay-event-id', `evt_concurrent_${schoolId}`)
-        .send(dupPayload),
-    ]);
-    expect(r1.status).toBe(200);
-    expect(r2.status).toBe(200);
-    expect([r1.body.duplicate, r2.body.duplicate]).toContain(true);
-
-    // 2. payment.failed marks subscription past_due; subscription.cancelled marks cancelled
-    const failPayload = JSON.stringify({
-      event: 'payment.failed',
-      created_at: 1796500200,
-      payload: { payment: { entity: { id: 'pay_fail_1', notes: { schoolId } } } },
-    });
-    const failRes = await request(app)
-      .post('/api/v1/billing/webhook')
-      .set('Content-Type', 'application/json')
-      .set('x-razorpay-signature', signWebhook(failPayload, env.RAZORPAY_WEBHOOK_SECRET!))
-      .set('x-razorpay-event-id', `evt_fail_${schoolId}`)
-      .send(failPayload);
-    expect(failRes.status).toBe(200);
-    const afterFail = await prisma.schoolSubscription.findUnique({ where: { schoolId } });
-    expect(afterFail?.status).toBe('past_due');
-
-    const cancelPayload = JSON.stringify({
-      event: 'subscription.cancelled',
-      created_at: 1796500300,
-      payload: { subscription: { entity: { id: `sub_rzp_${schoolId.slice(0, 8)}`, notes: { schoolId } } } },
-    });
-    const cancelRes = await request(app)
-      .post('/api/v1/billing/webhook')
-      .set('Content-Type', 'application/json')
-      .set('x-razorpay-signature', signWebhook(cancelPayload, env.RAZORPAY_WEBHOOK_SECRET!))
-      .set('x-razorpay-event-id', `evt_cancel_${schoolId}`)
-      .send(cancelPayload);
-    expect(cancelRes.status).toBe(200);
-    const afterCancel = await prisma.schoolSubscription.findUnique({ where: { schoolId } });
-    expect(afterCancel?.status).toBe('cancelled');
-
-    // 3. Suspended school is NOT reactivated by subscription.charged webhook
-    await prisma.school.update({ where: { id: schoolId }, data: { status: 'suspended' } });
-    const suspPayload = JSON.stringify({
-      event: 'subscription.charged',
-      created_at: 1796500400,
-      payload: {
-        subscription: {
-          entity: {
-            id: `sub_rzp_${schoolId.slice(0, 8)}`,
-            current_end: Math.floor(Date.now() / 1000) + 86400 * 30,
-            notes: { schoolId, planId: planProId },
-          },
-        },
-      },
-    });
-    const suspRes = await request(app)
-      .post('/api/v1/billing/webhook')
-      .set('Content-Type', 'application/json')
-      .set('x-razorpay-signature', signWebhook(suspPayload, env.RAZORPAY_WEBHOOK_SECRET!))
-      .set('x-razorpay-event-id', `evt_susp_${schoolId}`)
-      .send(suspPayload);
-    expect(suspRes.status).toBe(200);
-    const stillSuspended = await prisma.school.findUnique({ where: { id: schoolId }, select: { status: true } });
-    expect(stillSuspended?.status).toBe('suspended');
-    await prisma.school.update({ where: { id: schoolId }, data: { status: 'active' } });
-
-    // 4. Paid checkout calls Razorpay; free-plan checkout cancels old Razorpay sub and clears razorpaySubscriptionId
-    env.RAZORPAY_KEY_ID = 'rzp_test_key';
-    env.RAZORPAY_KEY_SECRET = 'rzp_test_secret';
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ id: 'plan_rzp_mock_1' }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ id: 'sub_rzp_mock_new', short_url: 'https://rzp.io/i/mock' }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({ id: `sub_rzp_${schoolId.slice(0, 8)}`, status: 'cancelled' }),
-      });
-    vi.stubGlobal('fetch', fetchMock);
-
+    // 3. Paid checkout rejects Razorpay and directs to WhatsApp + license; free-plan checkout activates free plan
     const paidCheckout = await request(app)
       .post('/api/v1/billing/checkout')
       .set('Cookie', schoolCookie)
       .set('X-CSRF-Token', schoolCsrf)
       .send({ planId: planProId });
-    expect(paidCheckout.status).toBe(200);
-    expect(paidCheckout.body.checkoutUrl).toBe('https://rzp.io/i/mock');
+    expect(paidCheckout.status).toBe(400);
+    expect(paidCheckout.body.error?.message).toMatch(/WhatsApp/i);
 
     const freeCheckout = await request(app)
       .post('/api/v1/billing/checkout')
@@ -427,11 +242,27 @@ describe('Phase 8 SaaS subscriptions, quotas, and Razorpay billing', () => {
       .send({ planId: planFreeId });
     expect(freeCheckout.status).toBe(200);
     expect(freeCheckout.body.activated).toBe(true);
-    expect(freeCheckout.body.subscription.razorpaySubscriptionId).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    vi.unstubAllGlobals();
 
-    // 5. Route-level quota enforcement: POST /api/v1/staff (limit 1) & PATCH /api/v1/students/:id/status reactivation
+    // 4. Razorpay webhook endpoint is removed (active school gets 404 instead of webhook handler)
+    const removedWebhook = await request(app)
+      .post('/api/v1/billing/webhook')
+      .set('Cookie', schoolCookie)
+      .set('X-CSRF-Token', schoolCsrf)
+      .set('Content-Type', 'application/json')
+      .send('{}');
+    expect(removedWebhook.status).toBe(404);
+
+    const restoredSettings = await request(app)
+      .get('/api/v1/settings')
+      .set('Cookie', schoolCookie);
+    expect(restoredSettings.status).toBe(200);
+  });
+
+  it('should enforce route-level quotas on staff creation and student reactivation', async () => {
+    if (!dbReady) return;
+    const app = createApp();
+
+    // Route-level quota enforcement: POST /api/v1/staff (limit 1) & PATCH /api/v1/students/:id/status reactivation
     const staff1 = await request(app)
       .post('/api/v1/staff')
       .set('Cookie', schoolCookie)

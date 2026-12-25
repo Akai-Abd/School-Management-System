@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import { logger } from './logger.js';
 import { prisma } from './prisma.js';
 
@@ -123,6 +124,11 @@ export async function ensureAdditiveSchema(): Promise<void> {
       await prisma.$executeRawUnsafe(sql);
     }
   } catch (err) {
-    logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'Additive schema check failed on startup');
+    const message = err instanceof Error ? err.message : String(err);
+    if (env.NODE_ENV === 'production') {
+      logger.error({ err: message }, 'Additive schema migration failed on production startup');
+      throw err;
+    }
+    logger.warn({ err: message }, 'Additive schema check failed on startup');
   }
 }

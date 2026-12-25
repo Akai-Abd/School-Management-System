@@ -15,7 +15,6 @@ import {
   createBookSchema,
   createClassSchema,
   createExamSchema,
-  createFeeOnlineOrderSchema,
   createFeeTypeSchema,
   createHomeworkSchema,
   createHostelSchema,
@@ -37,7 +36,6 @@ import {
   sendFeeRemindersSchema,
   upsertSalaryStructureSchema,
   upsertWebsitePageSchema,
-  verifyFeeOnlinePaymentSchema,
   fileRecordSchema,
   forgotPasswordSchema,
   importCsvRequestSchema,
@@ -771,32 +769,6 @@ export function buildOpenApiDocument() {
     security: [{ sessionCookie: [] }],
     request: { body: { content: { 'application/json': { schema: sendFeeRemindersSchema } } } },
     responses: { 200: { description: 'Reminders queued' } },
-  });
-
-  registry.registerPath({
-    method: 'post',
-    path: '/api/v1/fees/invoices/{id}/online-order',
-    tags: ['Fees'],
-    summary: 'Create online payment order for an invoice',
-    security: [{ sessionCookie: [] }],
-    request: {
-      params: z.object({ id: z.string().uuid() }),
-      body: { content: { 'application/json': { schema: createFeeOnlineOrderSchema } } },
-    },
-    responses: { 201: { description: 'Order created' } },
-  });
-
-  registry.registerPath({
-    method: 'post',
-    path: '/api/v1/fees/invoices/{id}/verify-online',
-    tags: ['Fees'],
-    summary: 'Verify Razorpay payment signature and record invoice payment',
-    security: [{ sessionCookie: [] }],
-    request: {
-      params: z.object({ id: z.string().uuid() }),
-      body: { content: { 'application/json': { schema: verifyFeeOnlinePaymentSchema } } },
-    },
-    responses: { 201: { description: 'Payment recorded' } },
   });
 
   registry.registerPath({

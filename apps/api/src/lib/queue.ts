@@ -39,6 +39,10 @@ export async function enqueueNotificationDelivery(job: NotificationDeliveryJob):
   await queue.add('deliver', job);
 }
 
+export function resolveFailedDeliveryStatus(attemptsMade: number, maxAttempts: number): 'queued' | 'failed' {
+  return attemptsMade >= Math.max(1, maxAttempts) ? 'failed' : 'queued';
+}
+
 /** Starts BullMQ worker that marks external delivery attempts via provider adapter (M15-AC3). */
 export function startNotificationWorker(): Worker<NotificationDeliveryJob> {
   const worker = new Worker<NotificationDeliveryJob>(
@@ -58,10 +62,11 @@ export function startNotificationWorker(): Worker<NotificationDeliveryJob> {
 
   worker.on('failed', async (job, err) => {
     if (!job) return;
+    const nextStatus = resolveFailedDeliveryStatus(job.attemptsMade, job.opts.attempts ?? 1);
     await prisma.notificationDelivery
       .update({
         where: { id: job.data.deliveryId },
-        data: { status: 'failed', attempts: { increment: 1 }, lastError: err.message },
+        data: { status: nextStatus, attempts: { increment: 1 }, lastError: err.message },
       })
       .catch(() => undefined);
   });

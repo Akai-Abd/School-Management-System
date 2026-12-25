@@ -309,7 +309,6 @@ accountingRouter.post('/journals', requireCsrf, requirePermission('accounting.cr
           createdByUserId: req.auth!.userId,
           lines: {
             create: req.body.lines.map((l: JournalLineInput) => ({
-              schoolId,
               accountId: l.accountId,
               debit: l.debit,
               credit: l.credit,
@@ -344,7 +343,13 @@ accountingRouter.post('/journals/:id/reverse', requireCsrf, requirePermission('a
     await assertPeriodOpen(schoolId, today);
 
     const reversal = await prisma.$transaction(async (tx) => {
-      await tx.journalEntry.update({ where: { id: original.id }, data: { status: 'reversed' } });
+      const claimed = await tx.journalEntry.updateMany({
+        where: { id: original.id, schoolId, status: 'posted' },
+        data: { status: 'reversed' },
+      });
+      if (claimed.count === 0) {
+        throw Errors.badRequest('Journal entry is already reversed');
+      }
       const journalNumber = await nextDocumentNumber(tx, schoolId, 'journal');
       return tx.journalEntry.create({
         data: {
@@ -356,7 +361,6 @@ accountingRouter.post('/journals/:id/reverse', requireCsrf, requirePermission('a
           createdByUserId: req.auth!.userId,
           lines: {
             create: original.lines.map((l) => ({
-              schoolId,
               accountId: l.accountId,
               debit: l.credit,
               credit: l.debit,
@@ -447,7 +451,7 @@ accountingRouter.get('/statements', requirePermission('accounting.view'), async 
     const [accounts, lines] = await Promise.all([
       req.tenantPrisma!.account.findMany({ orderBy: { code: 'asc' } }),
       req.tenantPrisma!.journalEntryLine.findMany({
-        where: { journalEntry: { status: 'posted' } },
+        where: { journalEntry: { status: { in: ['posted', 'reversed'] } } },
       }),
     ]);
 

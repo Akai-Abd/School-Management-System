@@ -498,9 +498,31 @@ transportRouter.get('/attendance', requirePermission('transport.view'), async (r
       throw Errors.badRequest('Invalid travel date');
     }
 
+    const isManager = req.auth!.permissions.has('transport.create');
+    let allowedRouteIds: string[] | null = null;
+    if (!isManager) {
+      const callerDriverStaffId = await resolveCallerDriverStaffId(req);
+      if (!callerDriverStaffId) {
+        return res.json({ items: [] });
+      }
+      const assignedRoutes = await req.tenantPrisma!.transportRoute.findMany({
+        where: {
+          OR: [
+            { routeDrivers: { some: { staffId: callerDriverStaffId } } },
+            { vehicle: { driverStaffId: callerDriverStaffId } },
+          ],
+        },
+        select: { id: true },
+      });
+      allowedRouteIds = assignedRoutes.map((r) => r.id);
+      if (allowedRouteIds.length === 0 || (routeId && !allowedRouteIds.includes(routeId))) {
+        return res.json({ items: [] });
+      }
+    }
+
     const items = await req.tenantPrisma!.transportAttendance.findMany({
       where: {
-        ...(routeId ? { routeId } : {}),
+        ...(routeId ? { routeId } : allowedRouteIds ? { routeId: { in: allowedRouteIds } } : {}),
         travelDate,
         direction,
       },

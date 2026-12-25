@@ -205,6 +205,13 @@ payrollRouter.post('/runs/:id/post', requireCsrf, requirePermission('accounting.
     if (totalNet <= 0) throw Errors.badRequest('Payroll run net amount must be positive to post');
 
     const updated = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.payrollRun.updateMany({
+        where: { id: run.id, schoolId, status: 'draft' },
+        data: { status: 'posted' },
+      });
+      if (claimed.count === 0) {
+        throw Errors.conflict('Payroll run is already posted');
+      }
       const journalNumber = await nextDocumentNumber(tx, schoolId, 'journal');
       const journal = await tx.journalEntry.create({
         data: {
@@ -227,7 +234,7 @@ payrollRouter.post('/runs/:id/post', requireCsrf, requirePermission('accounting.
       });
       return tx.payrollRun.update({
         where: { id: run.id },
-        data: { status: 'posted', journalEntryId: journal.id },
+        data: { journalEntryId: journal.id },
       });
     });
 

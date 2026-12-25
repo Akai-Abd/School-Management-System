@@ -53,7 +53,6 @@ const VALID_TABS = new Set<TabKey>(['general', 'modules', 'sequences', 'roles', 
 
 interface BillingResponse {
   appMode: 'saas' | 'standalone';
-  razorpayConfigured: boolean;
   whatsappConfigured: boolean;
   whatsappConfig: {
     whatsappNumber: string;
@@ -161,23 +160,20 @@ export function SettingsPage() {
     enabled: tab === 'billing',
   });
 
-  const startCheckout = useMutation({
+  const activateFreePlan = useMutation({
     mutationFn: (planId: string) =>
-      apiFetch<{ activated?: boolean; checkoutUrl?: string }>('/api/v1/billing/checkout', {
+      apiFetch<{ activated?: boolean }>('/api/v1/billing/checkout', {
         method: 'POST',
         body: JSON.stringify({ planId }),
       }),
     onSuccess: async (res) => {
-      if (res.checkoutUrl) {
-        window.open(res.checkoutUrl, '_blank', 'noopener,noreferrer');
-        setNotice('Razorpay checkout opened. Access updates automatically once payment confirms.');
-      } else if (res.activated) {
+      if (res.activated) {
         setNotice('Free subscription plan activated.');
         await queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] });
         await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
       }
     },
-    onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Checkout failed'),
+    onError: (err) => setNotice(err instanceof ApiClientError ? err.message : 'Plan activation failed'),
   });
 
   const requestWhatsapp = useMutation({
@@ -1064,14 +1060,14 @@ export function SettingsPage() {
                                     Pay via WhatsApp
                                   </button>
                                 )}
-                                {(!isPaid || billingQuery.data.razorpayConfigured) && billingQuery.data.appMode === 'saas' && (
+                                {!isPaid && billingQuery.data.appMode === 'saas' && (
                                   <button
                                     type="button"
                                     className="btn btn-sm btn-outline-primary"
-                                    disabled={isCurrent || startCheckout.isPending}
-                                    onClick={() => startCheckout.mutate(p.id)}
+                                    disabled={isCurrent || activateFreePlan.isPending}
+                                    onClick={() => activateFreePlan.mutate(p.id)}
                                   >
-                                    {isCurrent ? 'Current Active Plan' : isPaid ? 'Subscribe via Razorpay' : 'Activate Free Plan'}
+                                    {isCurrent ? 'Current Active Plan' : 'Activate Free Plan'}
                                   </button>
                                 )}
                               </div>

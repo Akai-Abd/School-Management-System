@@ -180,8 +180,8 @@ authRouter.post('/mfa/setup', requireAuth, requireCsrf, async (req, res, next) =
 
 authRouter.post('/mfa/verify', requireAuth, requireCsrf, validateBody(verifyMfaSchema), async (req, res, next) => {
   try {
-    await verifyAndEnableMfa(req.auth!.userId, req.body.code, req.auth!.activeSchoolId, req.requestId);
-    res.json({ mfaEnabled: true });
+    const result = await verifyAndEnableMfa(req.auth!.userId, req.body.code, req.auth!.activeSchoolId, req.requestId);
+    res.json({ mfaEnabled: true, recoveryCodes: result.recoveryCodes });
   } catch (err) {
     next(err);
   }

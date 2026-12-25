@@ -316,14 +316,20 @@ describe('WhatsApp Subscription & ECDSA P-256 License System', () => {
       .send({ licenseKey: issuedKey });
     expect(crossActivate.status).toBe(400);
 
-    // 7. School A activates the license key -> unlocks settings & enables 'fees' module
-    const actRes = await request(app)
-      .post('/api/v1/billing/license/activate')
-      .set('Cookie', schoolACookie)
-      .set('X-CSRF-Token', schoolACsrf)
-      .send({ licenseKey: issuedKey });
-    expect(actRes.status).toBe(200);
-    expect(actRes.body.activated).toBe(true);
+    // 7. Concurrent activation of the same key: exactly one succeeds (200) and one is rejected (409), no 500
+    const [act1, act2] = await Promise.all([
+      request(app)
+        .post('/api/v1/billing/license/activate')
+        .set('Cookie', schoolACookie)
+        .set('X-CSRF-Token', schoolACsrf)
+        .send({ licenseKey: issuedKey }),
+      request(app)
+        .post('/api/v1/billing/license/activate')
+        .set('Cookie', schoolACookie)
+        .set('X-CSRF-Token', schoolACsrf)
+        .send({ licenseKey: issuedKey }),
+    ]);
+    expect([act1.status, act2.status].sort()).toEqual([200, 409]);
 
     const settingsAfter = await request(app).get('/api/v1/settings').set('Cookie', schoolACookie);
     expect(settingsAfter.status).toBe(200);
@@ -341,7 +347,17 @@ describe('WhatsApp Subscription & ECDSA P-256 License System', () => {
       .send({ licenseKey: issuedKey });
     expect(replayRes.status).toBe(409);
 
-    // 9. Deactivate on School A -> generates SMS-DEACT-... and revokes old key
+    // 9. Unsigned/forged deactivation code is rejected by transfer
+    const installB = getSchoolInstallationId(schoolBId);
+    const forgedDeact = buildDeactivationCode({ oldInstallationId: installA, oldLicenseKey: issuedKey });
+    const forgedTransfer = await request(app)
+      .post('/api/v1/platform/licenses/transfer')
+      .set('Cookie', superCookie)
+      .set('X-CSRF-Token', superCsrf)
+      .send({ deactivationCode: forgedDeact, newInstallationId: installB, transferPolicy: 'keep' });
+    expect(forgedTransfer.status).toBe(400);
+
+    // Deactivate on School A -> generates signed SMS-DEACT-... and revokes old key
     const deactRes = await request(app)
       .post('/api/v1/billing/license/deactivate')
       .set('Cookie', schoolACookie)
@@ -357,19 +373,21 @@ describe('WhatsApp Subscription & ECDSA P-256 License System', () => {
       .send({ licenseKey: issuedKey });
     expect(reactivateOld.status).toBe(400);
 
-    // 10. Platform transfers license to School B
-    const installB = getSchoolInstallationId(schoolBId);
-    const transferRes = await request(app)
-      .post('/api/v1/platform/licenses/transfer')
-      .set('Cookie', superCookie)
-      .set('X-CSRF-Token', superCsrf)
-      .send({
-        deactivationCode,
-        newInstallationId: installB,
-        transferPolicy: 'keep',
-      });
-    expect(transferRes.status).toBe(201);
-    const replacementKey = transferRes.body.licenseKey as string;
+    // 10. Concurrent platform transfer: only one replacement succeeds (201) and the other gets 409
+    const [trf1, trf2] = await Promise.all([
+      request(app)
+        .post('/api/v1/platform/licenses/transfer')
+        .set('Cookie', superCookie)
+        .set('X-CSRF-Token', superCsrf)
+        .send({ deactivationCode, newInstallationId: installB, transferPolicy: 'keep' }),
+      request(app)
+        .post('/api/v1/platform/licenses/transfer')
+        .set('Cookie', superCookie)
+        .set('X-CSRF-Token', superCsrf)
+        .send({ deactivationCode, newInstallationId: installB, transferPolicy: 'keep' }),
+    ]);
+    expect([trf1.status, trf2.status].sort()).toEqual([201, 409]);
+    const replacementKey = (trf1.status === 201 ? trf1.body.licenseKey : trf2.body.licenseKey) as string;
 
     // Duplicate transfer using same deactivation code is rejected
     const dupTransfer = await request(app)

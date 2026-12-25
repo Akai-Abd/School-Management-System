@@ -44,20 +44,26 @@ filesRouter.post(
         contentType: mimeType,
       });
 
-      const created = await req.tenantPrisma!.attachment.create({
-        data: {
-          schoolId,
-          uploadedByUserId: req.auth!.userId,
-          originalName: req.file.originalname.slice(0, 255),
-          storageKey,
-          storageProvider: storage.provider,
-          visibility: meta.visibility,
-          mimeType,
-          sizeBytes: req.file.size,
-          entityType: meta.entityType ?? null,
-          entityId: meta.entityId ?? null,
-        },
-      });
+      let created;
+      try {
+        created = await req.tenantPrisma!.attachment.create({
+          data: {
+            schoolId,
+            uploadedByUserId: req.auth!.userId,
+            originalName: req.file.originalname.slice(0, 255),
+            storageKey,
+            storageProvider: storage.provider,
+            visibility: meta.visibility,
+            mimeType,
+            sizeBytes: req.file.size,
+            entityType: meta.entityType ?? null,
+            entityId: meta.entityId ?? null,
+          },
+        });
+      } catch (dbErr) {
+        await storage.deleteObject(storageKey).catch(() => undefined);
+        throw dbErr;
+      }
 
       await recordAuditLog({
         schoolId,

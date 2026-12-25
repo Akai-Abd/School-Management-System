@@ -347,6 +347,14 @@ describe('Phase 10 onboarding RBAC, record scoping, SaaS grace period, and platf
       .send({ academicYearId: year.id, sectionId: secB.id, attendanceDate: '2026-12-05', entries: [{ studentId: stuB.id, status: 'present' }] });
     expect(tAttForbidden.status).toBe(403);
 
+    // Teacher assigned to Sec A cannot mark attendance for Sec B student even when passing sectionId = secA
+    const tAttWrongStudent = await request(app)
+      .post('/api/v1/attendance/student-bulk')
+      .set('Cookie', teacherSess.cookie)
+      .set('X-CSRF-Token', teacherSess.csrf)
+      .send({ academicYearId: year.id, sectionId: secA.id, attendanceDate: '2026-12-06', entries: [{ studentId: stuB.id, status: 'absent' }] });
+    expect(tAttWrongStudent.status).toBe(400);
+
     const tHwForbidden = await request(app)
       .post('/api/v1/homework')
       .set('Cookie', teacherSess.cookie)
@@ -373,6 +381,19 @@ describe('Phase 10 onboarding RBAC, record scoping, SaaS grace period, and platf
 
     const pReceiptForbidden = await request(app).get(`/api/v1/fees/payments/${payB.id}/receipt`).set('Cookie', parentSess.cookie);
     expect(pReceiptForbidden.status).toBe(403);
+
+    // Dashboard summary must be scoped for parent (own child only) and teacher (assigned sections only)
+    const pDash = await request(app).get('/api/v1/dashboards/summary').set('Cookie', parentSess.cookie);
+    expect(pDash.status).toBe(200);
+    expect(pDash.body.metrics.totalStudents).toBe(1);
+    expect(pDash.body.metrics.feeCollected).toBe(1000);
+    expect(pDash.body.metrics.feeOutstanding).toBe(0);
+
+    const tDash = await request(app).get('/api/v1/dashboards/summary').set('Cookie', teacherSess.cookie);
+    expect(tDash.status).toBe(200);
+    expect(tDash.body.metrics.totalStudents).toBe(1);
+    expect(tDash.body.metrics.feeCollected).toBe(0);
+    expect(tDash.body.metrics.totalStaff).toBe(0);
 
     // 4. Grace period read-only mode: expire school 2 days ago -> GET 200, PATCH 403, /auth/me has subscriptionNotice
     await prisma.schoolSubscription.update({

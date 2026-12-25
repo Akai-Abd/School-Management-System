@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { ApiClientError, apiFetch } from '../../api/client';
+import { apiFetch } from '../../api/client';
 
 export interface PortalStudent {
   id: string;
@@ -60,89 +59,13 @@ export interface PortalStudent {
 
 const DAY_NAMES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
-  }
-}
-
-function loadRazorpayScript(): Promise<boolean> {
-  if (window.Razorpay) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
-
 export function StudentPortalPanel({ students }: { students: PortalStudent[] }) {
-  const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState(students[0]?.id ?? '');
   const [tab, setTab] = useState<'results' | 'fees' | 'homework' | 'timetable'>('results');
   const [notice, setNotice] = useState('');
-  const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
 
   const student = students.find((s) => s.id === selectedId) ?? students[0];
   if (!student) return null;
-
-  async function handlePayOnline(invoiceId: string) {
-    setNotice('');
-    setPayingInvoiceId(invoiceId);
-    try {
-      const order = await apiFetch<{
-        orderId: string;
-        keyId: string;
-        amountPaise: number;
-        currency: string;
-        invoiceNumber: string;
-      }>(`/api/v1/fees/invoices/${invoiceId}/online-order`, {
-        method: 'POST',
-        body: JSON.stringify({}),
-      });
-
-      const loaded = await loadRazorpayScript();
-      if (!loaded || !window.Razorpay) {
-        setNotice('Could not load Razorpay Checkout script.');
-        return;
-      }
-
-      const rzp = new window.Razorpay({
-        key: order.keyId,
-        amount: order.amountPaise,
-        currency: order.currency,
-        name: 'School Fee Payment',
-        description: `Invoice ${order.invoiceNumber}`,
-        order_id: order.orderId,
-        handler: async (resp: {
-          razorpay_order_id: string;
-          razorpay_payment_id: string;
-          razorpay_signature: string;
-        }) => {
-          try {
-            await apiFetch(`/api/v1/fees/invoices/${invoiceId}/verify-online`, {
-              method: 'POST',
-              body: JSON.stringify({
-                razorpayOrderId: resp.razorpay_order_id,
-                razorpayPaymentId: resp.razorpay_payment_id,
-                razorpaySignature: resp.razorpay_signature,
-              }),
-            });
-            setNotice(`Payment recorded for ${order.invoiceNumber}.`);
-            await queryClient.invalidateQueries({ queryKey: ['me', 'portal'] });
-          } catch (err) {
-            setNotice(err instanceof ApiClientError ? err.message : 'Payment verification failed');
-          }
-        },
-      });
-      rzp.open();
-    } catch (err) {
-      setNotice(err instanceof ApiClientError ? err.message : 'Could not initiate online payment');
-    } finally {
-      setPayingInvoiceId(null);
-    }
-  }
 
   const attendancePct =
     student.attendanceSummary.total > 0
@@ -308,7 +231,6 @@ export function StudentPortalPanel({ students }: { students: PortalStudent[] }) 
                     <th>Paid</th>
                     <th>Balance</th>
                     <th>Status</th>
-                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -339,20 +261,6 @@ export function StudentPortalPanel({ students }: { students: PortalStudent[] }) 
                           >
                             {inv.status}
                           </span>
-                        </td>
-                        <td>
-                          {balance > 0 && inv.status !== 'cancelled' ? (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-primary"
-                              disabled={payingInvoiceId === inv.id}
-                              onClick={() => void handlePayOnline(inv.id)}
-                            >
-                              {payingInvoiceId === inv.id ? 'Starting...' : 'Pay Online'}
-                            </button>
-                          ) : (
-                            '—'
-                          )}
                         </td>
                       </tr>
                     );

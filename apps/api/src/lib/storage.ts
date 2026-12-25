@@ -125,7 +125,11 @@ export class S3StorageAdapter implements StorageAdapter {
   async getDownload(key: string): Promise<StorageDownloadResult> {
     const url = await getSignedUrl(
       this.client,
-      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        ResponseContentDisposition: 'attachment',
+      }),
       { expiresIn: 300 },
     );
     return { kind: 'signedUrl', url };

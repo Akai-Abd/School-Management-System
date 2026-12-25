@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 import { logger } from './logger.js';
@@ -48,6 +49,24 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
         details: err.flatten(),
       },
     });
+  }
+
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P2002') {
+      return res.status(409).json({
+        error: { code: 'CONFLICT', message: 'A record with these unique details already exists', requestId },
+      });
+    }
+    if (err.code === 'P2025') {
+      return res.status(404).json({
+        error: { code: 'NOT_FOUND', message: 'Resource not found', requestId },
+      });
+    }
+    if (err.code === 'P2023' || err.code === 'P2003') {
+      return res.status(400).json({
+        error: { code: 'BAD_REQUEST', message: 'Invalid identifier or reference', requestId },
+      });
+    }
   }
 
   logger.error({ err, requestId }, 'Unhandled error');

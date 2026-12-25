@@ -428,6 +428,18 @@ describe('Phase 4 library, transport, hostel, and communications', () => {
       });
     expect(driverForbiddenAtt.status).toBe(403);
 
+    const driverOtherRouteAtt = await request(app)
+      .get(`/api/v1/transport/attendance?routeId=${northRoute.id}&date=2026-12-06&direction=pickup`)
+      .set('Cookie', driverCookie);
+    expect(driverOtherRouteAtt.status).toBe(200);
+    expect(driverOtherRouteAtt.body.items).toEqual([]);
+
+    const driverAllRoutesAtt = await request(app)
+      .get('/api/v1/transport/attendance?date=2026-12-06&direction=pickup')
+      .set('Cookie', driverCookie);
+    expect(driverAllRoutesAtt.status).toBe(200);
+    expect(driverAllRoutesAtt.body.items).toEqual([]);
+
     // 5. Route delete blocked while student assigned, allowed when empty
     const delBusy = await request(app)
       .delete(`/api/v1/transport/routes/${northRoute.id}`)

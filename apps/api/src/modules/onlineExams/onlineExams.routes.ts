@@ -227,6 +227,7 @@ onlineExamsRouter.put('/attempts/:attemptId/answers', requireCsrf, validateBody(
 
 onlineExamsRouter.post('/attempts/:attemptId/submit', requireCsrf, async (req, res, next) => {
   try {
+    const schoolId = req.auth!.activeSchoolId!;
     const attemptId = req.params.attemptId;
     if (!attemptId) throw Errors.badRequest('Attempt ID is required');
     const student = await req.tenantPrisma!.student.findFirst({
@@ -236,7 +237,6 @@ onlineExamsRouter.post('/attempts/:attemptId/submit', requireCsrf, async (req, r
     const attempt = await req.tenantPrisma!.examAttempt.findFirst({
       where: { id: attemptId },
       include: {
-        answers: true,
         onlineExam: { include: { questions: { include: { question: { include: { options: true } } } } } },
       },
     });
@@ -244,15 +244,23 @@ onlineExamsRouter.post('/attempts/:attemptId/submit', requireCsrf, async (req, r
     if (!student || attempt.studentId !== student.id) {
       throw Errors.forbidden('You can only submit your own exam attempt');
     }
-    if (attempt.status !== 'in_progress') throw Errors.badRequest('Attempt already submitted');
 
     let totalScore = 0;
     let hasDescriptive = false;
 
     await prisma.$transaction(async (tx) => {
+      const claimed = await tx.examAttempt.updateMany({
+        where: { id: attempt.id, schoolId, status: 'in_progress' },
+        data: { submittedAt: new Date(), status: 'submitted' },
+      });
+      if (claimed.count === 0) {
+        throw Errors.badRequest('Attempt already submitted');
+      }
+
+      const answers = await tx.examAnswer.findMany({ where: { schoolId, attemptId: attempt.id } });
       for (const link of attempt.onlineExam.questions) {
         const q = link.question;
-        const ans = attempt.answers.find((a) => a.questionId === q.id);
+        const ans = answers.find((a) => a.questionId === q.id);
         const selected = Array.isArray(ans?.selectedOptionIds) ? (ans.selectedOptionIds as string[]) : [];
         const score = autoGradeObjectiveAnswer(q.questionType, q.options, selected, Number(q.marks));
         if (score === null) {
@@ -268,7 +276,6 @@ onlineExamsRouter.post('/attempts/:attemptId/submit', requireCsrf, async (req, r
       await tx.examAttempt.update({
         where: { id: attempt.id },
         data: {
-          submittedAt: new Date(),
           totalScore,
           status: hasDescriptive ? 'submitted' : 'evaluated',
         },
@@ -288,11 +295,25 @@ onlineExamsRouter.patch('/answers/:answerId/evaluate', requireCsrf, requirePermi
     const ans = await req.tenantPrisma!.examAnswer.findFirst({ where: { id: answerId } });
     if (!ans) throw Errors.notFound('Answer not found');
 
+    const question = await req.tenantPrisma!.question.findFirst({
+      where: { id: ans.questionId },
+      select: { marks: true },
+    });
+    if (!question) throw Errors.notFound('Question not found');
+    const maxMarks = Number(question.marks);
+    if (req.body.marksAwarded > maxMarks) {
+      throw Errors.badRequest(`Marks awarded (${req.body.marksAwarded}) cannot exceed question maximum (${maxMarks})`);
+    }
+
     await prisma.$transaction(async (tx) => {
       await tx.examAnswer.update({ where: { id: ans.id }, data: { marksAwarded: req.body.marksAwarded } });
       const all = await tx.examAnswer.findMany({ where: { attemptId: ans.attemptId } });
       const totalScore = all.reduce((s, a) => s + Number(a.marksAwarded ?? 0), 0);
-      await tx.examAttempt.update({ where: { id: ans.attemptId }, data: { totalScore, status: 'evaluated' } });
+      const hasUngraded = all.some((a) => a.marksAwarded === null);
+      await tx.examAttempt.update({
+        where: { id: ans.attemptId },
+        data: { totalScore, status: hasUngraded ? 'submitted' : 'evaluated' },
+      });
     });
 
     res.json({ updated: true });

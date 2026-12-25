@@ -13,7 +13,6 @@ interface PlanItem {
   maxStaff: number;
   enabledModulesJson: string[];
   priceMonthlyInr: string;
-  razorpayPlanId: string | null;
   isActive: boolean;
 }
 
@@ -532,7 +531,6 @@ export function PlatformPage() {
               e.preventDefault();
               const form = e.currentTarget;
               const fd = new FormData(form);
-              const rawRzp = String(fd.get('razorpayPlanId') ?? '').trim();
               createPlan.mutate(
                 {
                   code: String(fd.get('code') ?? ''),
@@ -541,7 +539,6 @@ export function PlatformPage() {
                   maxStudents: Number(fd.get('maxStudents') ?? 1000),
                   maxStaff: Number(fd.get('maxStaff') ?? 200),
                   enabledModules: selectedModules,
-                  ...(rawRzp ? { razorpayPlanId: rawRzp } : {}),
                 },
                 { onSuccess: () => form.reset() },
               );
@@ -550,11 +547,10 @@ export function PlatformPage() {
             <h2 className="h6 mb-2">Create Subscription Plan</h2>
             <div className="row g-2 mb-2">
               <div className="col-md-2"><input name="code" className="form-control form-control-sm" placeholder="Code (e.g. PRO)" required /></div>
-              <div className="col-md-2"><input name="name" className="form-control form-control-sm" placeholder="Plan Name" required /></div>
-              <div className="col-md-2"><input name="priceMonthlyInr" type="number" min={0} step="0.01" className="form-control form-control-sm" placeholder="INR / month" required /></div>
+              <div className="col-md-3"><input name="name" className="form-control form-control-sm" placeholder="Plan Name" required /></div>
+              <div className="col-md-3"><input name="priceMonthlyInr" type="number" min={0} step="0.01" className="form-control form-control-sm" placeholder="INR / month" required /></div>
               <div className="col-md-2"><input name="maxStudents" type="number" min={1} defaultValue={500} className="form-control form-control-sm" placeholder="Max Students" required /></div>
               <div className="col-md-2"><input name="maxStaff" type="number" min={1} defaultValue={100} className="form-control form-control-sm" placeholder="Max Staff" required /></div>
-              <div className="col-md-2"><input name="razorpayPlanId" className="form-control form-control-sm" placeholder="Razorpay Plan ID (opt.)" /></div>
             </div>
             <div className="d-flex flex-wrap gap-2 mb-2">
               {CONFIGURABLE_MODULE_KEYS.map((modKey) => (

@@ -208,6 +208,13 @@ websiteAdminRouter.post('/admissions/:id/convert', requireCsrf, requirePermissio
     const gender = application.gender && application.gender.trim().length > 0 ? application.gender : 'other';
 
     const result = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.admissionApplication.updateMany({
+        where: { id: application.id, schoolId, status: { notIn: ['enrolled', 'rejected'] } },
+        data: { status: 'enrolled' },
+      });
+      if (claimed.count === 0) {
+        throw Errors.conflict('Application has already been converted to a student');
+      }
       await assertSchoolQuota(tx, schoolId, 'students', 1);
       const admissionNumber = await nextDocumentNumber(tx, schoolId, 'admission');
       const student = await tx.student.create({
@@ -258,10 +265,6 @@ websiteAdminRouter.post('/admissions/:id/convert', requireCsrf, requirePermissio
           })),
         });
       }
-      await tx.admissionApplication.update({
-        where: { id: application.id },
-        data: { status: 'enrolled' },
-      });
       return student;
     });
 

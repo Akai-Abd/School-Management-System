@@ -26,6 +26,7 @@ import {
   hashLicenseKey,
   parseDeactivationCode,
   saveWhatsappBillingConfig,
+  verifyDeactivationCode,
   verifySignedLicenseKey,
 } from '../../lib/license.js';
 import { prisma } from '../../lib/prisma.js';
@@ -56,7 +57,6 @@ platformRouter.post('/plans', requireCsrf, validateBody(createPlanSchema), async
         maxStaff: req.body.maxStaff,
         enabledModulesJson: req.body.enabledModules,
         priceMonthlyInr: req.body.priceMonthlyInr,
-        razorpayPlanId: req.body.razorpayPlanId ?? null,
       },
     });
     res.status(201).json(created);
@@ -411,7 +411,8 @@ platformRouter.put('/whatsapp-config', requireCsrf, validateBody(updateWhatsappC
 
 platformRouter.get('/licenses', async (_req, res, next) => {
   try {
-    const [items, whatsappConfig, keypair] = await Promise.all([
+    const now = new Date();
+    const [items, whatsappConfig, keypair, totalCount, pendingWhatsapp, activeCount, transferCount] = await Promise.all([
       prisma.subscriptionLicense.findMany({
         include: {
           school: { select: { id: true, name: true, slug: true } },
@@ -422,14 +423,22 @@ platformRouter.get('/licenses', async (_req, res, next) => {
       }),
       getWhatsappBillingConfig(),
       getPlatformLicenseKeypair(),
+      prisma.subscriptionLicense.count(),
+      prisma.subscriptionLicense.count({ where: { status: 'pending' } }),
+      prisma.subscriptionLicense.count({
+        where: {
+          status: { in: ['issued', 'activated'] },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        },
+      }),
+      prisma.subscriptionLicense.count({ where: { orderType: 'transfer' } }),
     ]);
 
-    const nowMs = Date.now();
     const stats = {
-      total: items.length,
-      pendingWhatsapp: items.filter((r) => r.status === 'pending').length,
-      active: items.filter((r) => (r.status === 'issued' || r.status === 'activated') && (!r.expiresAt || r.expiresAt.getTime() > nowMs)).length,
-      transfers: items.filter((r) => r.orderType === 'transfer').length,
+      total: totalCount,
+      pendingWhatsapp,
+      active: activeCount,
+      transfers: transferCount,
     };
 
     res.json({ items, stats, whatsappConfig, publicJwk: keypair.publicJwk });
@@ -456,6 +465,9 @@ platformRouter.post('/licenses/issue', requireCsrf, validateBody(issuePlatformLi
 
     if (planId && !plan) throw Errors.notFound('Subscription plan not found');
     if (requestId && !existingRequest) throw Errors.notFound('WhatsApp subscription request not found');
+    if (existingRequest && existingRequest.status !== 'pending') {
+      throw Errors.conflict(`Cannot issue over a subscription license with status '${existingRequest.status}'`);
+    }
     if (existingRequest && existingRequest.installationId !== installationId) {
       throw Errors.badRequest('Installation ID does not match the WhatsApp request');
     }
@@ -565,6 +577,10 @@ platformRouter.post('/licenses/transfer', requireCsrf, validateBody(transferPlat
     }
 
     const keypair = await getPlatformLicenseKeypair();
+    if (!verifyDeactivationCode(deact, keypair.publicKey)) {
+      throw Errors.badRequest('Deactivation code signature is missing or invalid');
+    }
+
     const verified = verifySignedLicenseKey(deact.oldLicenseKey, {
       publicKey: keypair.publicKey,
       nowMs: 0,
@@ -587,13 +603,6 @@ platformRouter.post('/licenses/transfer', requireCsrf, validateBody(transferPlat
 
     const oldHash = hashLicenseKey(deact.oldLicenseKey);
     const transferMarker = `[src:${oldHash.slice(0, 12)}]`;
-    const alreadyTransferred = await prisma.subscriptionLicense.findFirst({
-      where: { orderType: 'transfer', clientDetails: { contains: transferMarker } },
-      select: { id: true },
-    });
-    if (alreadyTransferred) {
-      throw Errors.conflict('This deactivation code has already been used for a license transfer');
-    }
 
     const allSchools = await prisma.school.findMany({ where: { deletedAt: null }, select: { id: true, name: true } });
     const targetSchool = allSchools.find((s) => getSchoolInstallationId(s.id) === newInstallationId);
@@ -620,6 +629,23 @@ platformRouter.post('/licenses/transfer', requireCsrf, validateBody(transferPlat
     const expiresAt = new Date(newExpiry);
 
     const record = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`lic-trf:${oldHash}`}, 0))`;
+      const existingOld = await tx.subscriptionLicense.findUnique({
+        where: { licenseKeyHash: oldHash },
+        select: { id: true, status: true },
+      });
+      if (existingOld && existingOld.status !== 'revoked') {
+        throw Errors.badRequest('Old license must be deactivated before transferring');
+      }
+
+      const alreadyTransferred = await tx.subscriptionLicense.findFirst({
+        where: { orderType: 'transfer', clientDetails: { contains: transferMarker } },
+        select: { id: true },
+      });
+      if (alreadyTransferred) {
+        throw Errors.conflict('This deactivation code has already been used for a license transfer');
+      }
+
       await tx.subscriptionLicense.updateMany({
         where: { licenseKeyHash: oldHash },
         data: { status: 'revoked', revokedAt: new Date() },

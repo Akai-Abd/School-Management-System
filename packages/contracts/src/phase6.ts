@@ -8,7 +8,6 @@ export const createPlanSchema = z.object({
   maxStaff: z.coerce.number().int().positive().default(200),
   enabledModules: z.array(z.enum(CONFIGURABLE_MODULE_KEYS)).min(1),
   priceMonthlyInr: z.coerce.number().nonnegative().default(0),
-  razorpayPlanId: z.string().trim().min(3).max(100).optional(),
 });
 
 export const updatePlanSchema = z.object({
@@ -17,7 +16,6 @@ export const updatePlanSchema = z.object({
   maxStaff: z.coerce.number().int().positive().optional(),
   enabledModules: z.array(z.enum(CONFIGURABLE_MODULE_KEYS)).min(1).optional(),
   priceMonthlyInr: z.coerce.number().nonnegative().optional(),
-  razorpayPlanId: z.string().trim().min(3).max(100).nullable().optional(),
   isActive: z.boolean().optional(),
 });
 

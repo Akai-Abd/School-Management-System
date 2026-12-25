@@ -41,16 +41,59 @@ notificationsRouter.post('/dispatch', requireCsrf, requirePermission('communicat
   try {
     const schoolId = req.auth!.activeSchoolId!;
     const { recipientUserIds, title, body, channel } = req.body;
+    const uniqueRecipientIds = [...new Set(recipientUserIds as string[])];
+    const memberships = await req.tenantPrisma!.schoolMembership.findMany({
+      where: { userId: { in: uniqueRecipientIds }, status: 'active' },
+      select: { userId: true },
+    });
+    if (memberships.length !== uniqueRecipientIds.length) {
+      throw Errors.badRequest('One or more recipients are not active members of this school');
+    }
+
+    const phoneByUserId = new Map<string, string>();
+    if (channel === 'sms') {
+      const [staffRows, guardianRows] = await Promise.all([
+        req.tenantPrisma!.staff.findMany({
+          where: { userId: { in: uniqueRecipientIds }, deletedAt: null, phone: { not: null } },
+          select: { userId: true, phone: true },
+        }),
+        req.tenantPrisma!.guardian.findMany({
+          where: { userId: { in: uniqueRecipientIds }, deletedAt: null },
+          select: { userId: true, phone: true },
+        }),
+      ]);
+      for (const s of staffRows) {
+        if (s.userId && s.phone?.trim()) phoneByUserId.set(s.userId, s.phone.trim());
+      }
+      for (const g of guardianRows) {
+        if (g.userId && g.phone?.trim() && !phoneByUserId.has(g.userId)) phoneByUserId.set(g.userId, g.phone.trim());
+      }
+    }
 
     const created: Array<{ notificationId: string; deliveryId?: string; recipient: string }> = [];
-    for (const userId of recipientUserIds as string[]) {
+    for (const userId of uniqueRecipientIds) {
       const notif = await req.tenantPrisma!.notification.create({
         data: { schoolId, userId, title, body, category: channel },
       });
 
       if (channel !== 'in_app') {
+        const resolvedRecipient = channel === 'sms' ? (phoneByUserId.get(userId) ?? '') : userId;
+        if (channel === 'sms' && !resolvedRecipient) {
+          const delivery = await req.tenantPrisma!.notificationDelivery.create({
+            data: {
+              schoolId,
+              notificationId: notif.id,
+              channel,
+              recipient: userId,
+              status: 'failed',
+              lastError: 'No phone number found for recipient',
+            },
+          });
+          created.push({ notificationId: notif.id, deliveryId: delivery.id, recipient: userId });
+          continue;
+        }
         const delivery = await req.tenantPrisma!.notificationDelivery.create({
-          data: { schoolId, notificationId: notif.id, channel, recipient: userId, status: 'queued' },
+          data: { schoolId, notificationId: notif.id, channel, recipient: resolvedRecipient, status: 'queued' },
         });
         // Non-blocking queue dispatch: failed external queue never destroys in-app notification (M15-AC2)
         try {
@@ -58,7 +101,7 @@ notificationsRouter.post('/dispatch', requireCsrf, requirePermission('communicat
             schoolId,
             deliveryId: delivery.id,
             channel,
-            recipient: userId,
+            recipient: resolvedRecipient,
             title,
             body,
           });
@@ -69,7 +112,7 @@ notificationsRouter.post('/dispatch', requireCsrf, requirePermission('communicat
             .update({ where: { id: delivery.id }, data: { status: 'failed', lastError: reason } })
             .catch(() => undefined);
         }
-        created.push({ notificationId: notif.id, deliveryId: delivery.id, recipient: userId });
+        created.push({ notificationId: notif.id, deliveryId: delivery.id, recipient: resolvedRecipient });
       } else {
         created.push({ notificationId: notif.id, recipient: userId });
       }
@@ -98,6 +141,13 @@ notificationsRouter.get('/messages', async (req, res, next) => {
 notificationsRouter.post('/messages', requireCsrf, validateBody(sendMessageSchema), async (req, res, next) => {
   try {
     const schoolId = req.auth!.activeSchoolId!;
+    const recipientMembership = await req.tenantPrisma!.schoolMembership.findFirst({
+      where: { userId: req.body.recipientUserId, status: 'active' },
+      select: { id: true },
+    });
+    if (!recipientMembership) {
+      throw Errors.badRequest('Recipient is not an active member of this school');
+    }
     const msg = await req.tenantPrisma!.message.create({
       data: {
         schoolId,

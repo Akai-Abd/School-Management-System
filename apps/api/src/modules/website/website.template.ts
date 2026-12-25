@@ -7,10 +7,14 @@ export function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function safeCodePoint(code: number): string {
+  return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+}
+
 function decodeHtmlEntities(input: string): string {
   return input
-    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);?/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => safeCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);?/g, (_, dec) => safeCodePoint(parseInt(dec, 10)))
     .replace(/&colon;/gi, ':')
     .replace(/&newline;/gi, '\n')
     .replace(/&tab;/gi, '\t');
@@ -22,7 +26,7 @@ export function sanitizeRichHtml(rawHtml: string): string {
     /<(script|iframe|object|embed|style|svg|math|form|template|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi;
   const dangerousTagRe =
     /<\/?(script|iframe|object|embed|style|svg|math|base|form|input|textarea|select|button|meta|link|template|noscript)\b[^>]*\/?>/gi;
-  const eventAttrRe = /(?:^|[\s/])on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+  const eventAttrRe = /((?:^|[\s/"']))on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
   const uriAttrRe =
     /(\b(?:href|src|action|formaction|xlink:href)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
 
@@ -34,7 +38,7 @@ export function sanitizeRichHtml(rawHtml: string): string {
     out = out
       .replace(dangerousBlockRe, '')
       .replace(dangerousTagRe, '')
-      .replace(eventAttrRe, ' ');
+      .replace(eventAttrRe, (_m, delim: string) => (delim === '"' || delim === "'" ? `${delim} ` : ' '));
   }
 
   out = out.replace(uriAttrRe, (_match, prefix: string, dq?: string, sq?: string, bare?: string) => {

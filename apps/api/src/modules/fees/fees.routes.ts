@@ -3,17 +3,14 @@ import { Router } from 'express';
 import {
   bulkGenerateInvoicesSchema,
   collectPaymentSchema,
-  createFeeOnlineOrderSchema,
   createFeeStructureSchema,
   createFeeTypeSchema,
   createInvoiceSchema,
   decideRefundSchema,
   requestRefundSchema,
   sendFeeRemindersSchema,
-  verifyFeeOnlinePaymentSchema,
 } from '@school-erp/contracts';
 import type { Request } from 'express';
-import { env } from '../../config/env.js';
 import { recordAuditLog } from '../../lib/audit.js';
 import { Prisma } from '@prisma/client';
 import { Errors } from '../../lib/errors.js';
@@ -57,19 +54,6 @@ export function assertDifferentApprover(requestedByUserId: string, approverUserI
   }
 }
 
-export function verifyRazorpayPaymentSignature(
-  orderId: string,
-  paymentId: string,
-  signature: string,
-  secret: string,
-): boolean {
-  if (!orderId || !paymentId || !signature || !secret) return false;
-  const expected = crypto.createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex');
-  const sigBuf = Buffer.from(signature, 'utf8');
-  const expBuf = Buffer.from(expected, 'utf8');
-  return sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
-}
-
 async function resolveFeeScope(req: Request): Promise<{ isRestricted: boolean; studentIds: string[] }> {
   const scope = await resolveRecordScope(req);
   if (!scope.isRestricted) return { isRestricted: false, studentIds: [] };
@@ -82,29 +66,6 @@ async function resolveFeeScope(req: Request): Promise<{ isRestricted: boolean; s
     }
   }
   return { isRestricted: true, studentIds: [...scope.directStudentIds] };
-}
-
-async function assertInvoicePayAccess(req: Request, studentId: string): Promise<void> {
-  const scope = await resolveRecordScope(req);
-  if (!scope.isRestricted && (req.auth!.roles.includes('school_admin') || req.auth!.permissions.has('fees.create'))) {
-    return;
-  }
-  if (!scope.directStudentIds.has(studentId)) {
-    const userId = req.auth!.userId;
-    const [guardianLink, ownStudent] = await Promise.all([
-      req.tenantPrisma!.studentGuardian.findFirst({
-        where: { studentId, guardian: { userId, deletedAt: null } },
-        select: { studentId: true },
-      }),
-      req.tenantPrisma!.student.findFirst({
-        where: { id: studentId, userId, deletedAt: null },
-        select: { id: true },
-      }),
-    ]);
-    if (!guardianLink && !ownStudent) {
-      throw Errors.forbidden('You do not have permission to pay this invoice');
-    }
-  }
 }
 
 export const feesRouter = Router();
@@ -534,29 +495,36 @@ feesRouter.post('/refunds', requireCsrf, requirePermission('fees.create'), valid
   try {
     const schoolId = req.auth!.activeSchoolId!;
     const feeScope = await resolveFeeScope(req);
-    const payment = await req.tenantPrisma!.payment.findFirst({
-      where: { id: req.body.paymentId },
-      include: { refunds: { where: { status: { in: ['pending', 'approved'] } } } },
-    });
-    if (!payment) throw Errors.notFound('Payment not found');
-    if (feeScope.isRestricted && !feeScope.studentIds.includes(payment.studentId)) {
-      throw Errors.forbidden('You can only request refunds for your linked student payments');
-    }
-    if (payment.instrumentStatus === 'bounced') throw Errors.badRequest('Cannot refund a bounced cheque');
+    const created = await withTenantTx(schoolId, async (tx) => {
+      const [lockedPayment] = await tx.$queryRaw<Array<{ id: string; student_id: string; amount: string; instrument_status: string }>>`
+        SELECT id, student_id, amount, instrument_status FROM payments
+        WHERE id = ${req.body.paymentId}::uuid AND school_id = ${schoolId}::uuid
+        FOR UPDATE
+      `;
+      if (!lockedPayment) throw Errors.notFound('Payment not found');
+      if (feeScope.isRestricted && !feeScope.studentIds.includes(lockedPayment.student_id)) {
+        throw Errors.forbidden('You can only request refunds for your linked student payments');
+      }
+      if (lockedPayment.instrument_status === 'bounced') throw Errors.badRequest('Cannot refund a bounced cheque');
 
-    const alreadyRefunded = payment.refunds.reduce((sum, r) => sum + Number(r.amount), 0);
-    if (req.body.amount > Number(payment.amount) - alreadyRefunded) {
-      throw Errors.badRequest('Refund exceeds refundable payment balance');
-    }
+      const existingRefunds = await tx.paymentRefund.findMany({
+        where: { schoolId, paymentId: lockedPayment.id, status: { in: ['pending', 'approved'] } },
+        select: { amount: true },
+      });
+      const alreadyRefunded = existingRefunds.reduce((sum, r) => sum + Number(r.amount), 0);
+      if (req.body.amount > Number(lockedPayment.amount) - alreadyRefunded) {
+        throw Errors.badRequest('Refund exceeds refundable payment balance');
+      }
 
-    const created = await req.tenantPrisma!.paymentRefund.create({
-      data: {
-        schoolId,
-        paymentId: payment.id,
-        amount: req.body.amount,
-        reason: req.body.reason,
-        requestedByUserId: req.auth!.userId,
-      },
+      return tx.paymentRefund.create({
+        data: {
+          schoolId,
+          paymentId: lockedPayment.id,
+          amount: req.body.amount,
+          reason: req.body.reason,
+          requestedByUserId: req.auth!.userId,
+        },
+      });
     });
     res.status(201).json(created);
   } catch (err) {
@@ -578,10 +546,13 @@ feesRouter.patch('/refunds/:id/decide', requireCsrf, requirePermission('fees.app
     assertDifferentApprover(refund.requestedByUserId, req.auth!.userId);
 
     await prisma.$transaction(async (tx) => {
-      await tx.paymentRefund.update({
-        where: { id: refund.id },
+      const claimed = await tx.paymentRefund.updateMany({
+        where: { id: refund.id, schoolId, status: 'pending' },
         data: { status: req.body.decision, approvedByUserId: req.auth!.userId },
       });
+      if (claimed.count === 0) {
+        throw Errors.badRequest('Refund has already been decided');
+      }
       if (req.body.decision === 'approved') {
         await tx.financialEvent.create({
           data: {
@@ -617,24 +588,28 @@ feesRouter.get('/summary', requirePermission('fees.view'), async (req, res, next
   try {
     const feeScope = await resolveFeeScope(req);
     const studentFilter = feeScope.isRestricted ? { studentId: { in: feeScope.studentIds } } : {};
-    const [invoices, payments, refunds] = await Promise.all([
-      req.tenantPrisma!.invoice.findMany({ where: { status: { not: 'cancelled' }, ...studentFilter } }),
-      req.tenantPrisma!.payment.findMany({ where: { instrumentStatus: { not: 'bounced' }, ...studentFilter } }),
-      req.tenantPrisma!.paymentRefund.findMany({
+    const [invAgg, payAgg, refAgg] = await Promise.all([
+      req.tenantPrisma!.invoice.aggregate({
+        where: { status: { not: 'cancelled' }, ...studentFilter },
+        _sum: { totalAmount: true, discountAmount: true, paidAmount: true },
+      }),
+      req.tenantPrisma!.payment.aggregate({
+        where: { instrumentStatus: { not: 'bounced' }, ...studentFilter },
+        _sum: { amount: true },
+      }),
+      req.tenantPrisma!.paymentRefund.aggregate({
         where: {
           status: 'approved',
           ...(feeScope.isRestricted ? { payment: { studentId: { in: feeScope.studentIds } } } : {}),
         },
+        _sum: { amount: true },
       }),
     ]);
 
-    const totalInvoiced = invoices.reduce((s, i) => s + Number(i.totalAmount) - Number(i.discountAmount), 0);
-    const totalCollected = payments.reduce((s, p) => s + Number(p.amount), 0);
-    const totalRefunded = refunds.reduce((s, r) => s + Number(r.amount), 0);
-    const totalOutstanding = invoices.reduce(
-      (s, i) => s + Math.max(0, Number(i.totalAmount) - Number(i.discountAmount) - Number(i.paidAmount)),
-      0,
-    );
+    const totalInvoiced = Number(invAgg._sum.totalAmount ?? 0) - Number(invAgg._sum.discountAmount ?? 0);
+    const totalCollected = Number(payAgg._sum.amount ?? 0);
+    const totalRefunded = Number(refAgg._sum.amount ?? 0);
+    const totalOutstanding = Math.max(0, totalInvoiced - Number(invAgg._sum.paidAmount ?? 0));
 
     res.json({ totalInvoiced, totalCollected, totalRefunded, totalOutstanding });
   } catch (err) {
@@ -774,139 +749,6 @@ feesRouter.post('/reminders', requireCsrf, requirePermission('fees.create'), val
     });
 
     res.json({ studentsNotified: byStudent.size, ...result });
-  } catch (err) {
-    next(err);
-  }
-});
-
-feesRouter.post('/invoices/:id/online-order', requireCsrf, validateBody(createFeeOnlineOrderSchema), async (req, res, next) => {
-  try {
-    const schoolId = req.auth!.activeSchoolId!;
-    const invoice = await req.tenantPrisma!.invoice.findFirst({ where: { id: req.params.id } });
-    if (!invoice) throw Errors.notFound('Invoice not found');
-    await assertInvoicePayAccess(req, invoice.studentId);
-
-    const remaining = Math.max(0, Number(invoice.totalAmount) - Number(invoice.discountAmount) - Number(invoice.paidAmount));
-    if (remaining <= 0 || invoice.status === 'paid' || invoice.status === 'cancelled') {
-      throw Errors.badRequest('Invoice has no payable balance');
-    }
-
-    const amount = req.body.amount ? Math.min(Number(req.body.amount), remaining) : remaining;
-    if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
-      throw Errors.badRequest('Online fee gateway is not configured (set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET)');
-    }
-
-    const school = await prisma.school.findUnique({ where: { id: schoolId }, select: { currency: true } });
-    const currency = school?.currency ?? 'INR';
-    const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
-    const rzRes = await fetch('https://api.razorpay.com/v1/orders', {
-      method: 'POST',
-      headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        amount: Math.round(amount * 100),
-        currency,
-        receipt: invoice.invoiceNumber,
-        notes: { schoolId, invoiceId: invoice.id, studentId: invoice.studentId },
-      }),
-    });
-    const orderData = (await rzRes.json()) as { id?: string; error?: { description?: string } };
-    if (!rzRes.ok || !orderData.id) {
-      throw Errors.badRequest(orderData.error?.description ?? `Razorpay order creation failed (${rzRes.status})`);
-    }
-
-    res.status(201).json({
-      orderId: orderData.id,
-      keyId: env.RAZORPAY_KEY_ID,
-      amount,
-      amountPaise: Math.round(amount * 100),
-      currency,
-      invoiceId: invoice.id,
-      invoiceNumber: invoice.invoiceNumber,
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-feesRouter.post('/invoices/:id/verify-online', requireCsrf, validateBody(verifyFeeOnlinePaymentSchema), async (req, res, next) => {
-  try {
-    const schoolId = req.auth!.activeSchoolId!;
-    const invoice = await req.tenantPrisma!.invoice.findFirst({ where: { id: req.params.id } });
-    if (!invoice) throw Errors.notFound('Invoice not found');
-    await assertInvoicePayAccess(req, invoice.studentId);
-
-    if (!env.RAZORPAY_KEY_SECRET) {
-      throw Errors.badRequest('RAZORPAY_KEY_SECRET is not configured');
-    }
-    const isValid = verifyRazorpayPaymentSignature(
-      req.body.razorpayOrderId,
-      req.body.razorpayPaymentId,
-      req.body.razorpaySignature,
-      env.RAZORPAY_KEY_SECRET,
-    );
-    if (!isValid) throw Errors.unauthorized('Invalid online payment signature');
-
-    const outcome = await withTenantTx(schoolId, async (tx) => {
-      const existing = await tx.payment.findFirst({
-        where: { schoolId, referenceNo: req.body.razorpayPaymentId },
-      });
-      if (existing) {
-        return { payment: existing, duplicate: true as const };
-      }
-
-      await tx.$queryRaw`
-        SELECT id FROM invoices WHERE id = ${invoice.id}::uuid AND school_id = ${schoolId}::uuid FOR UPDATE
-      `;
-      const lockedInvoice = await tx.invoice.findFirst({ where: { id: invoice.id, schoolId } });
-      if (!lockedInvoice) throw Errors.notFound('Invoice not found');
-
-      const remaining = Math.max(
-        0,
-        Number(lockedInvoice.totalAmount) - Number(lockedInvoice.discountAmount) - Number(lockedInvoice.paidAmount),
-      );
-      if (remaining <= 0) throw Errors.badRequest('Invoice is already fully paid');
-
-      const receiptNumber = await nextDocumentNumber(tx, schoolId, 'receipt');
-      const created = await tx.payment.create({
-        data: {
-          schoolId,
-          studentId: lockedInvoice.studentId,
-          receiptNumber,
-          paymentDate: new Date(),
-          amount: remaining,
-          mode: 'upi',
-          referenceNo: req.body.razorpayPaymentId,
-          instrumentStatus: 'cleared',
-          createdByUserId: req.auth!.userId,
-        },
-      });
-      await tx.paymentAllocation.create({
-        data: { schoolId, paymentId: created.id, invoiceId: lockedInvoice.id, amount: remaining },
-      });
-      const newPaid = Number(lockedInvoice.paidAmount) + remaining;
-      await tx.invoice.update({
-        where: { id: lockedInvoice.id },
-        data: {
-          paidAmount: newPaid,
-          status: computeInvoiceStatus(Number(lockedInvoice.totalAmount), Number(lockedInvoice.discountAmount), newPaid),
-          version: { increment: 1 },
-        },
-      });
-      await tx.financialEvent.create({
-        data: {
-          schoolId,
-          eventType: 'payment.collected',
-          entityType: 'payment',
-          entityId: created.id,
-          amount: remaining,
-          payload: { receiptNumber, mode: 'online', orderId: req.body.razorpayOrderId },
-          actorUserId: req.auth!.userId,
-        },
-      });
-      return { payment: created, duplicate: false as const };
-    });
-
-    res.status(outcome.duplicate ? 200 : 201).json(outcome.duplicate ? outcome : { payment: outcome.payment });
   } catch (err) {
     next(err);
   }

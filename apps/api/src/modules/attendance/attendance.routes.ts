@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import {
   bulkStaffAttendanceSchema,
@@ -53,6 +54,20 @@ attendanceRouter.post('/student-bulk', requireCsrf, requirePermission('attendanc
 
     const section = await req.tenantPrisma!.section.findFirst({ where: { id: sectionId, deletedAt: null } });
     if (!section) throw Errors.badRequest('Section not found in active school');
+
+    const entryStudentIds = [...new Set((entries as Array<{ studentId: string }>).map((e) => e.studentId))];
+    const enrolled = await req.tenantPrisma!.studentEnrollment.findMany({
+      where: {
+        academicYearId,
+        sectionId,
+        status: 'active',
+        studentId: { in: entryStudentIds },
+      },
+      select: { studentId: true },
+    });
+    if (enrolled.length !== entryStudentIds.length) {
+      throw Errors.badRequest('One or more students are not actively enrolled in the selected section');
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const session = await tx.attendanceSession.upsert({
@@ -230,22 +245,30 @@ attendanceRouter.post('/staff-bulk', requireCsrf, requirePermission('attendance.
 
 attendanceRouter.get('/summary', requirePermission('attendance.view'), async (req, res, next) => {
   try {
+    const schoolId = req.auth!.activeSchoolId!;
     const scope = await resolveRecordScope(req);
-    const records = await req.tenantPrisma!.studentAttendance.findMany({
-      where: scope.isRestricted ? { studentId: { in: [...scope.readableStudentIds] } } : undefined,
-    });
-    const byStudent = new Map<string, { total: number; present: number }>();
-    for (const r of records) {
-      const curr = byStudent.get(r.studentId) ?? { total: 0, present: 0 };
-      curr.total += 1;
-      if (r.status === 'present' || r.status === 'late') curr.present += 1;
-      byStudent.set(r.studentId, curr);
+    if (scope.isRestricted && scope.readableStudentIds.size === 0) {
+      return res.json({ items: [] });
     }
-    const items = [...byStudent.entries()].map(([studentId, s]) => ({
-      studentId,
-      totalDays: s.total,
-      presentDays: s.present,
-      percentage: s.total ? Math.round((s.present / s.total) * 1000) / 10 : 0,
+    const studentIds = [...scope.readableStudentIds];
+    const studentClause = scope.isRestricted
+      ? Prisma.sql`AND student_id IN (${Prisma.join(studentIds.map((id) => Prisma.sql`${id}::uuid`))})`
+      : Prisma.empty;
+    const rows = await prisma.$queryRaw<Array<{ student_id: string; total_days: number; present_days: number }>>`
+      SELECT
+        student_id,
+        COUNT(*)::int AS total_days,
+        COUNT(*) FILTER (WHERE status IN ('present', 'late'))::int AS present_days
+      FROM student_attendance
+      WHERE school_id = ${schoolId}::uuid
+      ${studentClause}
+      GROUP BY student_id
+    `;
+    const items = rows.map((r) => ({
+      studentId: r.student_id,
+      totalDays: r.total_days,
+      presentDays: r.present_days,
+      percentage: r.total_days ? Math.round((r.present_days / r.total_days) * 1000) / 10 : 0,
     }));
     res.json({ items });
   } catch (err) {

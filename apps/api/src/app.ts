@@ -15,7 +15,7 @@ import { academicRouter } from './modules/academic/academic.routes.js';
 import { accountingRouter } from './modules/accounting/accounting.routes.js';
 import { attendanceRouter } from './modules/attendance/attendance.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
-import { billingRouter, handleRazorpayWebhook } from './modules/billing/billing.routes.js';
+import { billingRouter } from './modules/billing/billing.routes.js';
 import { dashboardsRouter } from './modules/dashboards/dashboards.routes.js';
 import { examsRouter } from './modules/exams/exams.routes.js';
 import { feesRouter } from './modules/fees/fees.routes.js';
@@ -53,8 +53,6 @@ export function createApp() {
     }),
   );
   app.use(cookieParser());
-  // Raw body required before express.json() for Razorpay HMAC webhook signature verification.
-  app.post('/api/v1/billing/webhook', express.raw({ type: 'application/json', limit: '1mb' }), handleRazorpayWebhook);
   app.use(express.json({ limit: '1mb' }));
   app.use(
     '/api/v1',
@@ -63,7 +61,6 @@ export function createApp() {
       max: env.NODE_ENV === 'test' ? 10_000 : 300,
       standardHeaders: true,
       legacyHeaders: false,
-      skip: (req) => req.path.startsWith('/billing/webhook'),
     }),
   );
 

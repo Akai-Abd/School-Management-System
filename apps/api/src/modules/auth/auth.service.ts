@@ -242,16 +242,16 @@ export async function loginWithPassword(
       }
     } else if (input.recoveryCode) {
       const codeHash = hashToken(input.recoveryCode.toUpperCase());
-      const recovery = await prisma.mfaRecoveryCode.findFirst({
+      const claimed = await prisma.mfaRecoveryCode.updateMany({
         where: { userId: user.id, codeHash, usedAt: null },
+        data: { usedAt: new Date() },
       });
-      if (!recovery) {
+      if (claimed.count === 0) {
         await prisma.loginAttempt.create({
           data: { email: input.email, ipAddress: meta.ipAddress, succeeded: false },
         });
         throw Errors.unauthorized('Invalid or already used recovery code');
       }
-      await prisma.mfaRecoveryCode.update({ where: { id: recovery.id }, data: { usedAt: new Date() } });
     }
   }
 
@@ -430,20 +430,23 @@ export async function resetPasswordWithToken(input: ResetPasswordInput): Promise
 
   const passwordHash = await argon2.hash(input.newPassword, { type: argon2.argon2id });
 
-  await prisma.$transaction([
-    prisma.user.update({
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.passwordResetToken.updateMany({
+      where: { id: record.id, usedAt: null, expiresAt: { gt: new Date() } },
+      data: { usedAt: new Date() },
+    });
+    if (claimed.count === 0) {
+      throw Errors.badRequest('Invalid or expired password reset token');
+    }
+    await tx.user.update({
       where: { id: record.userId },
       data: { passwordHash },
-    }),
-    prisma.passwordResetToken.update({
-      where: { id: record.id },
-      data: { usedAt: new Date() },
-    }),
-    prisma.session.updateMany({
+    });
+    await tx.session.updateMany({
       where: { userId: record.userId, revokedAt: null },
       data: { revokedAt: new Date() },
-    }),
-  ]);
+    });
+  });
 }
 
 export async function acceptUserInvitation(input: AcceptInviteInput, requestId?: string): Promise<void> {
@@ -458,6 +461,14 @@ export async function acceptUserInvitation(input: AcceptInviteInput, requestId?:
   const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
 
   await prisma.$transaction(async (tx) => {
+    const claimed = await tx.userInvitation.updateMany({
+      where: { id: invite.id, acceptedAt: null, expiresAt: { gt: new Date() } },
+      data: { acceptedAt: new Date() },
+    });
+    if (claimed.count === 0) {
+      throw Errors.badRequest('Invalid or expired invitation token');
+    }
+
     let user = await tx.user.findFirst({
       where: { email: invite.email, deletedAt: null },
     });
@@ -490,11 +501,6 @@ export async function acceptUserInvitation(input: AcceptInviteInput, requestId?:
       },
     });
 
-    await tx.userInvitation.update({
-      where: { id: invite.id },
-      data: { acceptedAt: new Date() },
-    });
-
     // Auto-link any unlinked Staff record in this school with matching email.
     const matchingStaff = await tx.staff.findFirst({
       where: {
@@ -524,21 +530,15 @@ export async function acceptUserInvitation(input: AcceptInviteInput, requestId?:
 
 export async function setupUserMfa(userId: string, email: string) {
   const secret = generateTotpSecret();
-  const recoveryCodes = generateRecoveryCodes();
 
   await prisma.$transaction(async (tx) => {
     await tx.userMfaMethod.deleteMany({ where: { userId, isActive: false } });
     await tx.userMfaMethod.create({ data: { userId, secret, isActive: false } });
-    await tx.mfaRecoveryCode.deleteMany({ where: { userId, usedAt: null } });
-    await tx.mfaRecoveryCode.createMany({
-      data: recoveryCodes.map((code) => ({ userId, codeHash: hashToken(code) })),
-    });
   });
 
   return {
     secret,
     otpauthUri: buildOtpAuthUri(email, secret),
-    recoveryCodes,
   };
 }
 
@@ -552,13 +552,18 @@ export async function verifyAndEnableMfa(userId: string, code: string, schoolId:
     throw Errors.badRequest('Invalid authenticator code');
   }
 
-  await prisma.$transaction([
-    prisma.userMfaMethod.deleteMany({ where: { userId, isActive: true } }),
-    prisma.userMfaMethod.update({
+  const recoveryCodes = generateRecoveryCodes();
+  await prisma.$transaction(async (tx) => {
+    await tx.userMfaMethod.deleteMany({ where: { userId, isActive: true } });
+    await tx.userMfaMethod.update({
       where: { id: pending.id },
       data: { isActive: true, verifiedAt: new Date() },
-    }),
-  ]);
+    });
+    await tx.mfaRecoveryCode.deleteMany({ where: { userId, usedAt: null } });
+    await tx.mfaRecoveryCode.createMany({
+      data: recoveryCodes.map((rc) => ({ userId, codeHash: hashToken(rc) })),
+    });
+  });
 
   await recordAuditLog({
     schoolId,
@@ -568,4 +573,6 @@ export async function verifyAndEnableMfa(userId: string, code: string, schoolId:
     entityId: userId,
     requestId,
   });
+
+  return { recoveryCodes };
 }

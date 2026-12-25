@@ -211,6 +211,15 @@ staffRouter.post('/', requireCsrf, requirePermission('staff.create'), validateBo
 
     const created = await prisma.$transaction(async (tx) => {
       await assertSchoolQuota(tx, schoolId, 'staff', 1);
+      if (req.body.userId) {
+        const membership = await tx.schoolMembership.findFirst({
+          where: { schoolId, userId: req.body.userId, status: 'active' },
+          select: { id: true },
+        });
+        if (!membership) {
+          throw Errors.badRequest('Selected user is not an active member of this school');
+        }
+      }
       const employeeCode = await nextDocumentNumber(tx, schoolId, 'employee');
       const staff = await tx.staff.create({
         data: {

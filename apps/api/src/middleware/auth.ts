@@ -179,7 +179,7 @@ export function requireSchoolContext(req: Request, _res: Response, next: NextFun
   if (!req.auth.activeSchoolId) {
     return next(Errors.forbidden('Active school context is required'));
   }
-  // Allow billing routes even when expired/past_due so school_admin can renew via Razorpay.
+  // Allow billing routes even when expired/past_due so school_admin can renew via WhatsApp/license.
   if (req.baseUrl !== '/api/v1/billing') {
     if (req.auth.subscriptionAccessMode === 'blocked') {
       return next(Errors.forbidden(req.auth.subscriptionBlockedReason));

@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -6,7 +5,6 @@ import { env } from '../src/config/env.js';
 import { deliverExternalNotification } from '../src/lib/messaging.js';
 import { prisma } from '../src/lib/prisma.js';
 import { generateOpaqueToken, hashToken, SESSION_COOKIE_NAME } from '../src/middleware/auth.js';
-import { verifyRazorpayPaymentSignature } from '../src/modules/fees/fees.routes.js';
 import { computePayslipAmounts } from '../src/modules/payroll/payroll.routes.js';
 import { splitStudentName } from '../src/modules/website/website.routes.js';
 
@@ -18,7 +16,6 @@ let adminCookie = '';
 let adminCsrf = '';
 let parentCookie = '';
 let parentCsrf = '';
-const origKeySecret = env.RAZORPAY_KEY_SECRET;
 
 async function createSessionForUser(userId: string, activeSchoolId: string) {
   const rawToken = generateOpaqueToken();
@@ -37,7 +34,6 @@ async function createSessionForUser(userId: string, activeSchoolId: string) {
 
 describe('Phase 9 school ERP features', () => {
   beforeAll(async () => {
-    env.RAZORPAY_KEY_SECRET = 'rzp_test_secret_1234567890';
     try {
       await prisma.$queryRaw`SELECT 1`;
       dbReady = true;
@@ -98,7 +94,6 @@ describe('Phase 9 school ERP features', () => {
   });
 
   afterAll(async () => {
-    env.RAZORPAY_KEY_SECRET = origKeySecret;
     if (dbReady && schoolId) {
       await prisma.$transaction([
         prisma.payslip.deleteMany({ where: { schoolId } }),
@@ -167,16 +162,12 @@ describe('Phase 9 school ERP features', () => {
     ).rejects.toThrow(/Email provider not configured/);
   });
 
-  it('should compute payslip amounts, verify razorpay payment signature, and split student names', () => {
+  it('should compute payslip amounts and split student names', () => {
     expect(computePayslipAmounts({ basicPay: 30000, allowances: 5000, deductions: 1000, absentDays: 2, daysInMonth: 30 })).toEqual({
       gross: 35000,
       totalDeductions: 3000,
       netPay: 32000,
     });
-
-    const sig = crypto.createHmac('sha256', 'secret123').update('order_1|pay_1').digest('hex');
-    expect(verifyRazorpayPaymentSignature('order_1', 'pay_1', sig, 'secret123')).toBe(true);
-    expect(verifyRazorpayPaymentSignature('order_1', 'pay_1', 'bad', 'secret123')).toBe(false);
 
     expect(splitStudentName('Aarav Sharma')).toEqual({ firstName: 'Aarav', lastName: 'Sharma' });
     expect(splitStudentName('Aarav')).toEqual({ firstName: 'Aarav', lastName: '-' });
@@ -284,15 +275,33 @@ describe('Phase 9 school ERP features', () => {
     expect(remRes.body.studentsNotified).toBe(1);
 
     const inv = await prisma.invoice.findFirstOrThrow({ where: { schoolId, studentId } });
-    const orderId = 'order_test_1';
-    const paymentId = 'pay_test_1';
-    const signature = crypto.createHmac('sha256', env.RAZORPAY_KEY_SECRET!).update(`${orderId}|${paymentId}`).digest('hex');
 
-    const payRes = await request(app)
+    // Removed Razorpay fee checkout endpoints return 404
+    const onlineOrderRes = await request(app)
+      .post(`/api/v1/fees/invoices/${inv.id}/online-order`)
+      .set('Cookie', parentCookie)
+      .set('X-CSRF-Token', parentCsrf)
+      .send({});
+    expect(onlineOrderRes.status).toBe(404);
+
+    const verifyOnlineRes = await request(app)
       .post(`/api/v1/fees/invoices/${inv.id}/verify-online`)
       .set('Cookie', parentCookie)
       .set('X-CSRF-Token', parentCsrf)
-      .send({ razorpayOrderId: orderId, razorpayPaymentId: paymentId, razorpaySignature: signature });
+      .send({});
+    expect(verifyOnlineRes.status).toBe(404);
+
+    const payRes = await request(app)
+      .post('/api/v1/fees/payments')
+      .set('Cookie', adminCookie)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({
+        studentId,
+        paymentDate: '2026-11-15',
+        amount: 5000,
+        mode: 'upi',
+        allocations: [{ invoiceId: inv.id, amount: 5000 }],
+      });
     expect(payRes.status).toBe(201);
 
     // Portal + parent report card PDF access

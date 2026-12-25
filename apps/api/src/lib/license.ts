@@ -68,6 +68,7 @@ export interface DeactivationPayload {
   oldInstallationId: string;
   oldLicenseKey: string;
   deactivatedAt: string;
+  signature?: string;
 }
 
 export interface WhatsappBillingConfig {
@@ -284,18 +285,51 @@ export function verifySignedLicenseKey(
   return { valid: true, status: 'valid', payload };
 }
 
-export function buildDeactivationCode(input: {
-  oldInstallationId: string;
-  oldLicenseKey: string;
-  deactivatedAt?: string;
-}): string {
+function deactivationSignMessage(oldInstallationId: string, oldLicenseKey: string, deactivatedAt: string): Buffer {
+  return Buffer.from(`deactivation|${oldInstallationId}|${hashLicenseKey(oldLicenseKey)}|${deactivatedAt}`, 'utf8');
+}
+
+export function buildDeactivationCode(
+  input: {
+    oldInstallationId: string;
+    oldLicenseKey: string;
+    deactivatedAt?: string;
+  },
+  privateKey?: KeyObject,
+): string {
+  const oldLicenseKey = input.oldLicenseKey.trim();
+  const deactivatedAt = input.deactivatedAt ?? new Date().toISOString();
+  const signature = privateKey
+    ? crypto
+        .sign('sha256', deactivationSignMessage(input.oldInstallationId, oldLicenseKey, deactivatedAt), {
+          key: privateKey,
+          dsaEncoding: 'ieee-p1363',
+        })
+        .toString('base64')
+    : undefined;
   const payload: DeactivationPayload = {
     type: 'deactivation',
     oldInstallationId: input.oldInstallationId,
-    oldLicenseKey: input.oldLicenseKey.trim(),
-    deactivatedAt: input.deactivatedAt ?? new Date().toISOString(),
+    oldLicenseKey,
+    deactivatedAt,
+    ...(signature ? { signature } : {}),
   };
   return `SMS-DEACT-${Buffer.from(JSON.stringify(payload), 'utf8').toString('base64')}`;
+}
+
+export function verifyDeactivationCode(deact: DeactivationPayload, publicKey: KeyObject): boolean {
+  if (typeof deact.signature !== 'string' || !deact.signature.trim()) return false;
+  const sigBuf = Buffer.from(deact.signature, 'base64');
+  try {
+    return crypto.verify(
+      'sha256',
+      deactivationSignMessage(deact.oldInstallationId, deact.oldLicenseKey, deact.deactivatedAt),
+      { key: publicKey, dsaEncoding: sigBuf.length === 64 ? 'ieee-p1363' : 'der' },
+      sigBuf,
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function parseDeactivationCode(rawCode: string): DeactivationPayload {
